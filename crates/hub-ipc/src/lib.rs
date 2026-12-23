@@ -4,25 +4,80 @@
 use std::io::{self, Read, Write};
 
 use anyhow::{Context, Result, bail};
-use hub_core::{DeviceSummary, branding::APP_ID};
+use hub_core::{AlertRule, Lighting, Place, Sample, Settings, Snapshot, branding::APP_ID};
 pub use interprocess::local_socket::{Listener, Stream};
 use interprocess::local_socket::{ListenerOptions, Name, prelude::*};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 7;
 const MAX_FRAME: u32 = 1 << 20;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
     Status,
-    ListDevices,
+    /// Answers at once when the current revision is not `after`. Otherwise waits for a change,
+    /// up to about a minute, so clients follow changes without polling.
+    Snapshot {
+        after: Option<u64>,
+    },
+    /// Look for devices and read them all again.
+    Refresh,
+    /// The last 30 days of one device, oldest first.
+    History {
+        id: String,
+    },
+    SetAlert {
+        id: String,
+        rule: AlertRule,
+    },
+    /// `None` leaves the lights of the device alone from now on.
+    SetLighting {
+        id: String,
+        lighting: Option<Lighting>,
+    },
+    /// One effect for all devices. `None` gives them their own choices back.
+    SetShared {
+        lighting: Option<Lighting>,
+    },
+    /// Where a device is on the desk.
+    SetPlace {
+        id: String,
+        place: Place,
+    },
+    /// Saves the current lights, replacing the profile with the same name.
+    SaveProfile {
+        name: String,
+    },
+    ApplyProfile {
+        name: String,
+    },
+    DeleteProfile {
+        name: String,
+    },
+    SetSettings(Settings),
+    /// Whether the agent starts with the session of the user.
+    Startup,
+    SetStartup {
+        on: bool,
+    },
+    /// Opens the window, or brings it to the front.
+    OpenWindow,
     Shutdown,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Response {
-    Status { agent_version: String, pid: u32 },
-    Devices(Vec<DeviceSummary>),
+    Status {
+        agent_version: String,
+        pid: u32,
+    },
+    Snapshot {
+        revision: u64,
+        snapshot: Snapshot,
+    },
+    History(Vec<Sample>),
+    /// `None` where it cannot be changed from here.
+    Startup(Option<bool>),
     Ok,
     Error(String),
 }
@@ -132,8 +187,9 @@ mod tests {
     #[test]
     fn round_trips() {
         let mut wire = Vec::new();
-        send(&mut wire, &Request::ListDevices).unwrap();
-        assert_eq!(receive::<Request>(&mut wire.as_slice()).unwrap(), Request::ListDevices);
+        let request = Request::Snapshot { after: Some(7) };
+        send(&mut wire, &request).unwrap();
+        assert_eq!(receive::<Request>(&mut wire.as_slice()).unwrap(), request);
     }
 
     #[test]

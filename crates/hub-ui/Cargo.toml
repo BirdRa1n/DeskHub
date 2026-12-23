@@ -7,7 +7,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+anyhow.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 hub-core.workspace = true
 hub-ipc.workspace = true
+jiff.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+winresource.workspace = true

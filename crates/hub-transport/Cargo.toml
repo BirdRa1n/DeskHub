@@ -10,3 +10,6 @@ publish.workspace = true
 anyhow.workspace = true
 hidapi.workspace = true
 hub-core.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_HumanInterfaceDevice"] }

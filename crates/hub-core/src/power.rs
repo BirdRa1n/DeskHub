@@ -1,0 +1,80 @@
+//! What is learned about a battery: how long it lasts, how fast it charges, and its charges.
+
+use serde::{Deserialize, Serialize};
+
+/// Time on a charger. Levels are `None` when nobody could read them near that moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Charge {
+    /// Unix time in seconds.
+    pub from: u64,
+    pub to: u64,
+    pub before: Option<u8>,
+    pub after: Option<u8>,
+}
+
+impl Charge {
+    pub fn seconds(&self) -> u64 {
+        self.to.saturating_sub(self.from)
+    }
+}
+
+/// Estimates are `None` until enough was seen of this device.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Power {
+    /// When the current charge began.
+    pub charging_since: Option<u64>,
+    /// The last finished one.
+    pub last_charge: Option<Charge>,
+    /// Seconds of use until it is empty.
+    pub use_left: Option<u64>,
+    /// Seconds of use from a full battery.
+    pub full_use: Option<u64>,
+    /// When it should be full, while it charges. Unix time in seconds.
+    pub full_at: Option<u64>,
+}
+
+/// Choices that concern the whole program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Off silences every device, whatever its own rule says.
+    pub notify: bool,
+    pub notify_charged: bool,
+    /// Also when little time of use is left, before the limit of the device is reached.
+    pub notify_early: bool,
+}
+
+impl Settings {
+    /// Seconds of use left that count as little.
+    pub const EARLY: u64 = 2 * 3600;
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { notify: true, notify_charged: true, notify_early: true }
+    }
+}
+
+/// "35 min", "2 h 10 min", "14 h", "3 days".
+pub fn duration(seconds: u64) -> String {
+    let minutes = (seconds + 30) / 60;
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{} min", m.max(1)),
+        (h, 0) if h < 10 => format!("{h} h"),
+        (h, m) if h < 10 => format!("{h} h {m} min"),
+        (h, _) if h < 72 => format!("{h} h"),
+        (h, _) => format!("{} days", (h + 12) / 24),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn durations_get_coarser() {
+        let said = [10, 35 * 60, 7800, 7200, 14 * 3600 + 900, 80 * 3600].map(duration);
+        assert_eq!(said, ["1 min", "35 min", "2 h 10 min", "2 h", "14 h", "3 days"]);
+    }
+}

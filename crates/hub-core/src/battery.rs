@@ -3,8 +3,15 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     Fresh,
-    /// The receiver answered and reported no wireless link: switched off or asleep.
+    /// The device stopped broadcasting, which is what it does while it sleeps.
+    Asleep,
+    /// The receiver answered and reported no wireless link.
     Offline,
+    /// The device answers, but does not include its level in the current mode.
+    Unavailable,
+    /// On its cable, where it cannot be asked for its level.
+    Wired,
+    /// A query got no valid answer.
     NoResponse,
 }
 

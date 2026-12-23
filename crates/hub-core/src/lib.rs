@@ -2,7 +2,19 @@
 
 mod battery;
 pub mod branding;
+mod desk;
 mod device;
+mod hid;
+mod lighting;
+mod power;
 
 pub use battery::{BatteryReading, Outcome};
-pub use device::{DeviceSummary, HidInfo, summarize};
+pub use desk::{Desk, Path, Place, Profile};
+pub use device::{
+    AlertRule, DeviceKind, DeviceState, Level, Link, SAMPLE_INTERVAL, Sample, Snapshot, Status,
+};
+pub use hid::{Bus, HidInfo, ReportSizes};
+pub use lighting::{
+    Direction, Effect, LightStatus, Lighting, Lights, Rgb, Supported, Zone, frame, nearest,
+};
+pub use power::{Charge, Power, Settings, duration};

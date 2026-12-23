@@ -1,0 +1,167 @@
+//! Choices for the whole program, and the devices it cannot do anything with.
+
+use gpui::{Context, Div, FontWeight, div, prelude::*, px};
+use hub_core::{DeviceState, Settings, Snapshot, branding::APP_NAME};
+use hub_ipc::{Request, Response};
+
+use crate::theme::Theme;
+use crate::widgets::{icon, quiet_button, settings_row, switch};
+use crate::{Agent, Main, assets, heading, muted, wording};
+
+#[derive(Default)]
+pub struct SettingsEditor {
+    /// `None` while unknown, and where it cannot be changed.
+    startup: Option<bool>,
+    /// One change at a time, so an older one never lands last.
+    saving: bool,
+}
+
+impl Main {
+    pub fn load_startup(&mut self, cx: &mut Context<Self>) {
+        let reply = cx.background_executor().spawn(async { hub_ipc::call(&Request::Startup) });
+        cx.spawn(async move |this, cx| {
+            let reply = reply.await;
+            // Fails only when the window was closed meanwhile.
+            let _ = this.update(cx, |this, cx| {
+                this.settings.startup = match reply {
+                    Ok(Response::Startup(on)) => on,
+                    other => {
+                        eprintln!("the start is unknown: {other:?}");
+                        None
+                    }
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn save(&mut self, request: Request, cx: &mut Context<Self>) {
+        self.settings.saving = true;
+        cx.notify();
+        let reply = cx.background_executor().spawn(async move { hub_ipc::call(&request) });
+        cx.spawn(async move |this, cx| {
+            let reply = reply.await;
+            let _ = this.update(cx, |this, cx| {
+                this.settings.saving = false;
+                if !matches!(reply, Ok(Response::Ok)) {
+                    eprintln!("not saved: {reply:?}");
+                }
+                this.load_startup(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn change_settings(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
+        if self.settings.saving {
+            return;
+        }
+        let Agent::Connected(snapshot) = &mut self.agent else { return };
+        change(&mut snapshot.settings);
+        let request = Request::SetSettings(snapshot.settings);
+        self.save(request, cx);
+    }
+
+    pub fn settings_page(&self, snapshot: &Snapshot, theme: Theme, cx: &mut Context<Self>) -> Div {
+        let settings = snapshot.settings;
+        let toggle = |id, label, on, change: fn(&mut Settings), cx: &mut Context<Self>| {
+            switch(id, label, on, theme)
+                .on_click(cx.listener(move |this, _, _, cx| this.change_settings(change, cx)))
+        };
+        let startup = self.settings.startup.map(|on| {
+            let start = switch("startup", "Start with Windows", on, theme).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    if !this.settings.saving {
+                        this.settings.startup = Some(!on);
+                        this.save(Request::SetStartup { on: !on }, cx);
+                    }
+                },
+            ));
+            let hint = "Runs in the background, with an icon beside the clock";
+            settings_row("Start with Windows", Some(hint.into()), theme).child(start)
+        });
+        let early = format!(
+            "At about {} of use, once the pace of the device is known",
+            hub_core::duration(Settings::EARLY)
+        );
+        let notify = toggle(
+            "notify-all",
+            "Show notifications",
+            settings.notify,
+            |s| {
+                s.notify = !s.notify;
+            },
+            cx,
+        );
+        let notifications = div()
+            .child(
+                settings_row(
+                    "Show notifications",
+                    Some("Each device has its own limit on its page".into()),
+                    theme,
+                )
+                .child(notify),
+            )
+            .when(settings.notify, |s| {
+                let charged = toggle(
+                    "notify-charged",
+                    "When a battery is full",
+                    settings.notify_charged,
+                    |s| s.notify_charged = !s.notify_charged,
+                    cx,
+                );
+                let early_switch = toggle(
+                    "notify-early",
+                    "When little time is left",
+                    settings.notify_early,
+                    |s| s.notify_early = !s.notify_early,
+                    cx,
+                );
+                s.child(settings_row("When a battery is full", None, theme).child(charged)).child(
+                    settings_row("When little time is left", Some(early.into()), theme)
+                        .child(early_switch),
+                )
+            });
+        let unknown = match snapshot.unknown.is_empty() {
+            true => vec![settings_row("None", None, theme)],
+            false => snapshot.unknown.iter().map(|d| unknown_row(d, theme)).collect(),
+        };
+        let search = quiet_button("search-again", "Search again", theme)
+            .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx)));
+        div()
+            .flex()
+            .flex_col()
+            .child(heading("Settings"))
+            .children(startup.map(|row| section("General").child(row)))
+            .child(section("Notifications").child(notifications))
+            .child(
+                section("Unknown devices")
+                    .child(muted(
+                        "Connected, but without a battery or lights that can be used here.",
+                        theme,
+                    ))
+                    .children(unknown)
+                    .child(div().flex().mt(px(12.)).child(search)),
+            )
+            .child(
+                section("About").child(
+                    settings_row(APP_NAME, Some("Free software under the GPL-3.0".into()), theme)
+                        .child(muted(env!("CARGO_PKG_VERSION"), theme)),
+                ),
+            )
+    }
+}
+
+fn section(title: &'static str) -> Div {
+    div().mt(px(20.)).child(div().mb(px(4.)).font_weight(FontWeight::SEMIBOLD).child(title))
+}
+
+fn unknown_row(device: &DeviceState, theme: Theme) -> Div {
+    let hint = format!("{}. {}", wording::why_unknown(device), device.id.to_uppercase());
+    // The icon goes before the text, which the row draws first.
+    settings_row(device.name.clone(), Some(hint.into()), theme)
+        .flex_row_reverse()
+        .justify_end()
+        .child(icon(assets::icon(device.kind), 20., theme.text_muted))
+}

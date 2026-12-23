@@ -8,25 +8,54 @@ mod shell;
 #[path = "headless.rs"]
 mod shell;
 
-use std::thread;
+#[cfg(windows)]
+mod autostart;
+mod learn;
+mod lights;
+mod monitor;
+mod programs;
+mod store;
 
-use anyhow::Result;
-use hub_core::summarize;
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use anyhow::{Result, bail};
 use hub_ipc::{Request, Response, Stream};
-use hub_transport::{HidApiTransport, HidTransport};
+
+use monitor::Monitor;
+
+/// Lets the thread of a client that went away end.
+const MAX_WAIT: Duration = Duration::from_secs(60);
 
 fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let open = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => true,
+        ["--background"] => false,
+        ["--quit"] => return stop(),
+        _ => bail!("usage: hub-agent [--background | --quit]"),
+    };
     let Some(listener) = hub_ipc::listen()? else {
-        eprintln!("the agent is already running");
+        if open {
+            shell::let_others_raise();
+            hub_ipc::call(&Request::OpenWindow)?;
+        }
         return Ok(());
     };
-    let quitter = shell::Quitter::for_this_thread();
+    let handle = shell::Handle::for_this_thread();
+    if open {
+        handle.open_window();
+    }
+    let monitor = Arc::new(Monitor::start()?);
+    let watcher = monitor.clone();
+    shell::watch_lock(move |locked| watcher.set_locked(locked));
     thread::spawn(move || {
         for stream in hub_ipc::incoming(&listener) {
-            let quitter = quitter.clone();
+            let (handle, monitor) = (handle.clone(), monitor.clone());
             // One thread per client, so a stuck one cannot block the others.
             thread::spawn(move || {
-                if let Err(error) = serve(stream, &quitter) {
+                if let Err(error) = serve(stream, &handle, &monitor) {
                     eprintln!("client error: {error:#}");
                 }
             });
@@ -35,7 +64,24 @@ fn main() -> Result<()> {
     shell::run()
 }
 
-fn serve(mut stream: Stream, quitter: &shell::Quitter) -> Result<()> {
+/// Ends the running agent, if any, and waits until its files are free.
+fn stop() -> Result<()> {
+    let Ok(Response::Status { pid, .. }) = hub_ipc::call(&Request::Status) else {
+        return Ok(());
+    };
+    let ended = shell::watch_end(pid);
+    hub_ipc::call(&Request::Shutdown)?;
+    if !ended(Duration::from_secs(10)) {
+        bail!("the agent did not end");
+    }
+    Ok(())
+}
+
+fn done(result: Result<(), String>) -> Response {
+    result.map_or_else(Response::Error, |()| Response::Ok)
+}
+
+fn serve(mut stream: Stream, shell: &shell::Handle, monitor: &Monitor) -> Result<()> {
     let request = match hub_ipc::receive(&mut stream) {
         Ok(request) => request,
         Err(error) => return hub_ipc::send(&mut stream, &Response::Error(error.to_string())),
@@ -45,13 +91,47 @@ fn serve(mut stream: Stream, quitter: &shell::Quitter) -> Result<()> {
             agent_version: env!("CARGO_PKG_VERSION").into(),
             pid: std::process::id(),
         },
-        Request::ListDevices => match HidApiTransport::new().and_then(|mut t| t.enumerate()) {
-            Ok(infos) => Response::Devices(summarize(&infos)),
-            Err(error) => Response::Error(format!("{error:#}")),
-        },
+        Request::Snapshot { after } => {
+            let (revision, snapshot) = monitor.snapshot(after, MAX_WAIT);
+            Response::Snapshot { revision, snapshot }
+        }
+        Request::Refresh => {
+            monitor.refresh();
+            Response::Ok
+        }
+        Request::History { id } => Response::History(monitor.history(&id)),
+        Request::SetAlert { id, rule } => {
+            monitor.set_alert(id, rule);
+            Response::Ok
+        }
+        Request::SetLighting { id, lighting } => done(monitor.set_lighting(id, lighting)),
+        Request::SetShared { lighting } => {
+            monitor.set_shared(lighting);
+            Response::Ok
+        }
+        Request::SetPlace { id, place } => {
+            monitor.set_place(id, place);
+            Response::Ok
+        }
+        Request::SaveProfile { name } => done(monitor.save_profile(&name)),
+        Request::ApplyProfile { name } => done(monitor.apply_profile(&name)),
+        Request::DeleteProfile { name } => {
+            monitor.delete_profile(&name);
+            Response::Ok
+        }
+        Request::SetSettings(settings) => {
+            monitor.set_settings(settings);
+            Response::Ok
+        }
+        Request::Startup => Response::Startup(shell::startup()),
+        Request::SetStartup { on } => done(shell.set_startup(on)),
+        Request::OpenWindow => {
+            shell.open_window();
+            Response::Ok
+        }
         Request::Shutdown => {
             hub_ipc::send(&mut stream, &Response::Ok)?;
-            quitter.quit();
+            shell.quit();
             return Ok(());
         }
     };

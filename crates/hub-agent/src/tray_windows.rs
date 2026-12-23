@@ -3,22 +3,42 @@
 use std::cell::RefCell;
 use std::process::{Child, Command};
 use std::ptr::null_mut;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use hub_core::branding::APP_NAME;
-use tray_icon::menu::{Menu, MenuEvent, MenuItem};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, TrayIconBuilder, TrayIconEvent};
-use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM};
+use windows_sys::Win32::System::RemoteDesktop::{
+    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
+};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentThreadId, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+};
+use windows_sys::Win32::UI::Shell::{
+    DefSubclassProc, NIF_INFO, NIIF_RESPECT_QUIET_TIME, NIIF_WARNING, NIM_MODIFY,
+    NIN_BALLOONUSERCLICK, NOTIFYICONDATAW, SetWindowSubclass, Shell_NotifyIconW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
-    TranslateMessage, WM_QUIT,
+    ASFW_ANY, AllowSetForegroundWindow, DispatchMessageW, EnumWindows, GetMessageW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, MSG, PM_NOREMOVE, PeekMessageW,
+    PostThreadMessageW, SW_RESTORE, SetForegroundWindow, ShowWindow, TranslateMessage, WM_APP,
+    WM_QUIT, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 
-#[derive(Clone)]
-pub struct Quitter(u32);
+use crate::autostart;
 
-impl Quitter {
+/// Message to this thread, see `Handle::open_window`.
+const OPEN_WINDOW: u32 = WM_APP;
+/// The start with Windows was changed elsewhere, so the menu has to follow.
+const SHOW_STARTUP: u32 = WM_APP + 1;
+
+#[derive(Clone)]
+pub struct Handle(u32);
+
+impl Handle {
     pub fn for_this_thread() -> Self {
         // SAFETY: plain Win32 calls with a valid MSG. PeekMessage creates this thread's queue, so
         // a quit posted before the loop starts is not lost.
@@ -33,29 +53,172 @@ impl Quitter {
         // SAFETY: posting to a thread id has no memory requirements.
         unsafe { PostThreadMessageW(self.0, WM_QUIT, 0, 0) };
     }
+
+    pub fn open_window(&self) {
+        // SAFETY: as above.
+        unsafe { PostThreadMessageW(self.0, OPEN_WINDOW, 0, 0) };
+    }
+
+    pub fn set_startup(&self, on: bool) -> Result<(), String> {
+        let result = autostart::set(on);
+        // SAFETY: as above.
+        unsafe { PostThreadMessageW(self.0, SHOW_STARTUP, 0, 0) };
+        result.map_err(|error| format!("Windows did not allow it: {error}"))
+    }
+}
+
+/// `None` where it cannot be changed.
+pub fn startup() -> Option<bool> {
+    Some(autostart::is_on())
+}
+
+/// Lets the running agent bring its window to the front. Windows allows that only to the
+/// program that the user is dealing with, which is this one when it was just started.
+pub fn let_others_raise() {
+    // SAFETY: takes no pointers.
+    unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+}
+
+/// Holds the process now, so its id cannot come to mean another one. The answer waits for its
+/// end and tells whether it came in time.
+pub fn watch_end(pid: u32) -> impl FnOnce(Duration) -> bool {
+    // SAFETY: takes no pointers. The handle is closed below.
+    let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    move |time| {
+        if process.is_null() {
+            return false;
+        }
+        // SAFETY: `process` is an open handle, closed once.
+        unsafe {
+            let result = WaitForSingleObject(process, time.as_millis() as u32);
+            CloseHandle(process);
+            result == WAIT_OBJECT_0
+        }
+    }
 }
 
 thread_local! {
     static UI: RefCell<Option<Child>> = const { RefCell::new(None) };
+    static STARTUP: RefCell<Option<CheckMenuItem>> = const { RefCell::new(None) };
+}
+
+enum Notifier {
+    /// Notifications that arrived before the tray icon existed.
+    Waiting(Vec<(String, String)>),
+    /// Window of the tray icon. An address, because window handles are not `Send`.
+    Ready(usize),
+}
+
+static NOTIFIER: Mutex<Notifier> = Mutex::new(Notifier::Waiting(Vec::new()));
+
+/// Shows a Windows notification. Can be called from any thread.
+pub fn notify(title: &str, text: &str) {
+    let window = match &mut *NOTIFIER.lock().unwrap() {
+        Notifier::Waiting(list) => return list.push((title.into(), text.into())),
+        Notifier::Ready(window) => *window as HWND,
+    };
+    let mut data = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: window,
+        uFlags: NIF_INFO,
+        dwInfoFlags: NIIF_WARNING | NIIF_RESPECT_QUIET_TIME,
+        ..Default::default()
+    };
+    copy_text(&mut data.szInfoTitle, title);
+    copy_text(&mut data.szInfo, text);
+    // tray-icon numbers its icons from 1 without telling which one; others are refused.
+    let shown = (1..=4).any(|id| {
+        data.uID = id;
+        // SAFETY: `data` is initialized and outlives the call.
+        unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) != 0 }
+    });
+    if !shown {
+        eprintln!("cannot show the notification: {title}");
+    }
+}
+
+static ON_LOCK: OnceLock<Box<dyn Fn(bool) + Send + Sync>> = OnceLock::new();
+
+/// Tells when the screen is locked (`true`) and unlocked.
+pub fn watch_lock(notify: impl Fn(bool) + Send + Sync + 'static) {
+    let _ = ON_LOCK.set(Box::new(notify));
+}
+
+/// Truncates to the buffer, keeping its final zero.
+fn copy_text(buffer: &mut [u16], text: &str) {
+    let mut used = 0;
+    for c in text.chars() {
+        let end = used + c.len_utf16();
+        if end >= buffer.len() {
+            break;
+        }
+        c.encode_utf16(&mut buffer[used..end]);
+        used = end;
+    }
+}
+
+/// Handles what tray-icon does not report: a click on a notification opens the window.
+unsafe extern "system" fn on_tray_message(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    const TRAY_ICON_MESSAGE: u32 = 6002; // tray-icon's callback message
+    if message == TRAY_ICON_MESSAGE && lparam as u32 == NIN_BALLOONUSERCLICK {
+        open_ui();
+    }
+    if message == WM_WTSSESSION_CHANGE
+        && let Some(notify) = ON_LOCK.get()
+    {
+        match wparam as u32 {
+            WTS_SESSION_LOCK => notify(true),
+            WTS_SESSION_UNLOCK => notify(false),
+            _ => {}
+        }
+    }
+    // SAFETY: forwards the arguments it was given.
+    unsafe { DefSubclassProc(window, message, wparam, lparam) }
 }
 
 pub fn run() -> Result<()> {
     let open = MenuItem::new("Open", true, None);
+    let startup = CheckMenuItem::new("Start with Windows", true, autostart::is_on(), None);
     let quit = MenuItem::new("Quit", true, None);
-    let menu = Menu::with_items(&[&open, &quit])?;
-    let _tray = TrayIconBuilder::new()
+    let menu = Menu::with_items(&[&open, &startup, &PredefinedMenuItem::separator(), &quit])?;
+    let tray = TrayIconBuilder::new()
         .with_tooltip(APP_NAME)
-        .with_icon(icon()?)
+        // The icon of the executable, see `build.rs`.
+        .with_icon(Icon::from_resource(1, None)?)
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
         .build()?;
 
+    let window = tray.window_handle() as HWND;
+    // SAFETY: the window belongs to this thread and the callback is a plain function.
+    unsafe {
+        SetWindowSubclass(window, Some(on_tray_message), 1, 0);
+        if WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION) == 0 {
+            eprintln!("cannot watch the lock screen: {}", std::io::Error::last_os_error());
+        }
+    }
+    let ready = Notifier::Ready(window as usize);
+    if let Notifier::Waiting(list) = std::mem::replace(&mut *NOTIFIER.lock().unwrap(), ready) {
+        list.iter().for_each(|(title, text)| notify(title, text));
+    }
+
     // Both handlers run on this thread, inside DispatchMessage.
-    let quitter = Quitter::for_this_thread();
-    let (open_id, quit_id) = (open.id().clone(), quit.id().clone());
+    let quitter = Handle::for_this_thread();
+    let (open_id, startup_id, quit_id) =
+        (open.id().clone(), startup.id().clone(), quit.id().clone());
+    STARTUP.set(Some(startup));
     MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
         if event.id == open_id {
             open_ui();
+        } else if event.id == startup_id {
+            STARTUP.with_borrow(|item| item.iter().for_each(change_startup));
         } else if event.id == quit_id {
             quitter.quit();
         }
@@ -82,6 +245,12 @@ fn message_loop() -> Result<()> {
             match GetMessageW(&mut msg, null_mut(), 0, 0) {
                 0 => return Ok(()),
                 -1 => bail!("message loop failed: {}", std::io::Error::last_os_error()),
+                _ if msg.hwnd.is_null() && msg.message == OPEN_WINDOW => open_ui(),
+                _ if msg.hwnd.is_null() && msg.message == SHOW_STARTUP => {
+                    STARTUP.with_borrow(|item| {
+                        item.iter().for_each(|item| item.set_checked(autostart::is_on()));
+                    });
+                }
                 _ => {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
@@ -94,7 +263,10 @@ fn message_loop() -> Result<()> {
 fn open_ui() {
     UI.with_borrow_mut(|ui| {
         if ui.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None))) {
-            return; // already open
+            let id = ui.as_ref().map_or(0, Child::id);
+            // SAFETY: the callback matches and `id` is passed by value.
+            unsafe { EnumWindows(Some(raise), id as LPARAM) };
+            return;
         }
         match spawn_ui() {
             Ok(child) => *ui = Some(child),
@@ -103,24 +275,47 @@ fn open_ui() {
     });
 }
 
+/// Brings the window of the process `id` to the front and stops looking.
+unsafe extern "system" fn raise(window: HWND, id: LPARAM) -> i32 {
+    let mut owner = 0;
+    // SAFETY: Windows passes a valid window, and `owner` outlives the call.
+    unsafe {
+        GetWindowThreadProcessId(window, &mut owner);
+        if owner != id as u32 || IsWindowVisible(window) == 0 {
+            return 1;
+        }
+        if IsIconic(window) != 0 {
+            ShowWindow(window, SW_RESTORE);
+        }
+        SetForegroundWindow(window);
+    }
+    0
+}
+
+/// The menu already changed the mark. It goes back when Windows refuses.
+fn change_startup(item: &CheckMenuItem) {
+    if let Err(error) = autostart::set(item.is_checked()) {
+        eprintln!("cannot change the start with Windows: {error}");
+        item.set_checked(autostart::is_on());
+    }
+}
+
 fn spawn_ui() -> Result<Child> {
     let path = std::env::current_exe()?.with_file_name("hub-ui.exe");
     Command::new(&path).spawn().with_context(|| path.display().to_string())
 }
 
-/// A plain battery glyph. Placeholder until the visual identity is chosen.
-fn icon() -> Result<Icon> {
-    const SIZE: usize = 32;
-    let mut rgba = vec![0; SIZE * SIZE * 4];
-    for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let (x, y) = (i % SIZE, i / SIZE);
-        let body = (2..27).contains(&x) && (8..24).contains(&y);
-        let hollow = (5..24).contains(&x) && (11..21).contains(&y);
-        let charge = (7..18).contains(&x) && (13..19).contains(&y);
-        let tip = (27..30).contains(&x) && (13..19).contains(&y);
-        if (body && !hollow) || charge || tip {
-            *pixel = [0x35, 0xC7, 0x8A, 0xFF];
-        }
+#[cfg(test)]
+mod tests {
+    use super::copy_text;
+
+    #[test]
+    fn long_text_keeps_the_final_zero_and_whole_characters() {
+        let mut buffer = [0u16; 4];
+        copy_text(&mut buffer, "abcdef");
+        assert_eq!(buffer, [97, 98, 99, 0]);
+        let mut buffer = [0u16; 4];
+        copy_text(&mut buffer, "ab🔋");
+        assert_eq!(buffer, [97, 98, 0, 0]);
     }
-    Ok(Icon::from_rgba(rgba, SIZE as u32, SIZE as u32)?)
 }

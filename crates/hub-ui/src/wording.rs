@@ -1,0 +1,350 @@
+//! What the window says about a device. An old level is always presented with its time.
+
+use gpui::SharedString;
+use hub_core::{
+    DeviceKind, DeviceState, Direction, Effect, LightStatus, Lighting, Lights, Link, Profile,
+    Snapshot, Status, duration,
+};
+use jiff::{Timestamp, Zoned};
+
+/// Short state for lists, such as "Sleeping, seen at 12:20".
+pub fn summary(device: &DeviceState, now: &Zoned) -> String {
+    let title = title(device);
+    match (device.status, seen(device, now)) {
+        (Status::Active | Status::PluggedIn, seen) if device.is_charging() => {
+            let mut text = title.to_owned();
+            if let Some(since) = device.power.charging_since.filter(|_| !device.is_charged()) {
+                text += &format!(" for {}", duration(unix(now).saturating_sub(since)));
+            }
+            match (full_in(device, now), seen) {
+                (Some(left), _) => text += &format!(", full in about {left}"),
+                (None, Some(seen)) if device.status == Status::PluggedIn => {
+                    text += &format!(", level read {seen}");
+                }
+                _ => {}
+            }
+            text
+        }
+        (Status::Active, _) => match device.power.use_left {
+            Some(left) => format!("{title}, about {} left", duration(left)),
+            None => format!("{title}, {}", link(device.link)),
+        },
+        (
+            Status::Asleep | Status::Disconnected | Status::NoReading | Status::Unavailable,
+            Some(seen),
+        ) => {
+            format!("{title}, seen {seen}")
+        }
+        _ => title.into(),
+    }
+}
+
+fn unix(now: &Zoned) -> u64 {
+    now.timestamp().as_second().max(0) as u64
+}
+
+/// `None` also when that time has passed.
+fn full_in(device: &DeviceState, now: &Zoned) -> Option<String> {
+    let left = device.power.full_at?.checked_sub(unix(now)).filter(|left| *left >= 60)?;
+    Some(duration(left))
+}
+
+/// What is known about the time that the battery lasts: name, value and explanation.
+pub fn battery_life(device: &DeviceState) -> (&'static str, String, String) {
+    let about = |time| format!("About {}", duration(time));
+    let full =
+        |time| format!("A full battery lasts about {}, going by how you use it.", duration(time));
+    match (device.power.use_left, device.power.full_use) {
+        (Some(left), Some(all)) => ("Use left", about(left), full(all)),
+        (None, Some(all)) => {
+            ("A full battery lasts", about(all), "Going by how you use it.".into())
+        }
+        _ => {
+            let part = if device.coarse { 20 } else { 10 };
+            let hint = format!("Shown after an hour of use and {part}% of the battery.");
+            ("Use left", "Learning".into(), hint)
+        }
+    }
+}
+
+/// The running charge, or the last one: name, value and explanation.
+pub fn charge(device: &DeviceState, now: &Zoned) -> Option<(&'static str, String, String)> {
+    if let Some(since) = device.power.charging_since {
+        let hint = match full_in(device, now) {
+            _ if device.is_charged() => "Fully charged. You can unplug it.".into(),
+            Some(left) => format!("Full in about {left}, going by earlier charges."),
+            None => format!("Since {}", moment(since, now)?),
+        };
+        return Some(("On the charger", duration(unix(now).saturating_sub(since)), hint));
+    }
+    let last = device.power.last_charge?;
+    let levels = match (last.before, last.after) {
+        (Some(before), Some(after)) => format!(", from {before}% to {after}%"),
+        (Some(before), None) => format!(", from {before}%"),
+        (None, Some(after)) => format!(", up to {after}%"),
+        (None, None) => String::new(),
+    };
+    let hint = format!("Ended {}{levels}", moment(last.to, now)?);
+    Some(("Last charge", duration(last.seconds()), hint))
+}
+
+/// Why nothing can be done with it.
+pub fn why_unknown(device: &DeviceState) -> &'static str {
+    match device.status {
+        Status::InUseElsewhere => "In use by another app",
+        Status::Unsupported => "Its battery cannot be read yet",
+        _ => "No battery or lights found",
+    }
+}
+
+pub fn title(device: &DeviceState) -> &'static str {
+    match device.status {
+        Status::Checking => "Checking the battery",
+        _ if device.is_charged() => "Fully charged",
+        _ if device.is_charging() => "Charging",
+        Status::Active if device.is_low() => "Low battery",
+        Status::Active => "In use",
+        Status::Asleep => "Sleeping",
+        Status::Disconnected => "Disconnected",
+        Status::Unavailable => "Level not available",
+        Status::NoReading => "No reading",
+        Status::InUseElsewhere => "In use by another app",
+        Status::Unsupported => "Battery not supported yet",
+        Status::PluggedIn => "Plugged in",
+    }
+}
+
+/// What it means and what to do, for the page of the device.
+pub fn advice(device: &DeviceState) -> Option<&'static str> {
+    Some(match device.status {
+        Status::Active if device.is_low() => "Plug in the cable to keep going.",
+        Status::PluggedIn if device.level.is_some() => {
+            "It does not share the level while on its cable. The level shown is from before."
+        }
+        Status::Asleep => "Updates when you use the device.",
+        Status::Disconnected => "Turn the device on to reconnect.",
+        Status::Unavailable if device.kind == DeviceKind::Gamepad => {
+            "Over Bluetooth, this controller shares its level only while Steam or a game uses it."
+        }
+        Status::Unavailable => "The device answers, but does not share its level.",
+        Status::NoReading => "The device did not answer after several tries.",
+        Status::InUseElsewhere => {
+            "Another program is controlling it. Close that program to use it here."
+        }
+        Status::Unsupported => "The device was found, but its battery cannot be read yet.",
+        _ => return None,
+    })
+}
+
+pub fn effect(effect: Effect) -> &'static str {
+    match effect {
+        Effect::Static => "Static",
+        Effect::Gradient => "Gradient",
+        Effect::Battery => "Battery level",
+        Effect::Breathing => "Breathe",
+        Effect::Wave => "Wave",
+        Effect::Rainbow => "Rainbow",
+        Effect::Sparkle => "Sparkle",
+        Effect::Off => "Off",
+    }
+}
+
+/// What the current effect asks of this computer.
+pub fn lighting_cost(lights: &Lights, lighting: Option<Lighting>) -> &'static str {
+    match lighting {
+        None => "Choose one to control the lights. Until then they stay as they are.",
+        Some(_) if lights.onboard => {
+            "The device runs it alone and keeps it after a restart. The preview is approximate."
+        }
+        Some(l) if l.effect.is_animated() => "Animated. Up to 20 updates per second are sent.",
+        Some(_) => "Still. Sent once, then nothing runs.",
+    }
+}
+
+pub fn direction(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Right => "Right",
+        Direction::Left => "Left",
+        Direction::Down => "Down",
+        Direction::Up => "Up",
+    }
+}
+
+/// How the devices show the effect of the desk, where they cannot show it as it is.
+pub fn shared_effect<'a>(
+    shared: Lighting,
+    devices: impl Iterator<Item = &'a DeviceState>,
+) -> SharedString {
+    let mut notes = Vec::new();
+    let mut alone = false;
+    for device in devices {
+        let Some(lights) = &device.lights else { continue };
+        let shown = lights.nearest(shared).effect;
+        alone |= lights.onboard && shown.is_animated();
+        if shown != shared.effect {
+            notes.push(format!("{} shows {} instead.", device.name, effect(shown)));
+        } else if matches!(shown, Effect::Wave | Effect::Breathing | Effect::Sparkle)
+            && lights.supported(shown).is_some_and(|s| !s.color)
+        {
+            notes.push(format!("{} uses its own colors.", device.name));
+        }
+    }
+    if alone {
+        notes.push("Some devices run it alone, so they do not move in step.".into());
+    }
+    if notes.is_empty() {
+        notes.push("The same on every device.".into());
+    }
+    notes.join(" ").into()
+}
+
+pub fn profile(profile: &Profile) -> String {
+    match (profile.shared, profile.own.len()) {
+        (Some(l), _) => format!("{} on all devices", effect(l.effect)),
+        (None, 0) => "Leaves the lights as they are".into(),
+        (None, 1) => "Lights of 1 device".into(),
+        (None, n) => format!("Lights of {n} devices"),
+    }
+}
+
+/// Why the lights may not show the choice: title and what to do.
+pub fn lighting_advice(device: &DeviceState, lights: &Lights) -> Option<(&'static str, String)> {
+    Some(match &lights.status {
+        LightStatus::InUse(program) => (
+            "Lighting unavailable, in another app",
+            format!("{program} is open and controls these lights. Close it and try again."),
+        ),
+        LightStatus::Failed(_) => {
+            ("The lights did not change", "The device did not accept the change.".into())
+        }
+        _ if matches!(device.status, Status::Disconnected | Status::Asleep) => {
+            (title(device), "The lights change when the device is on.".into())
+        }
+        _ => return None,
+    })
+}
+
+/// Written to follow a comma.
+pub fn link(link: Link) -> &'static str {
+    match link {
+        Link::Receiver => "wireless receiver",
+        Link::Usb => "USB",
+        Link::Bluetooth => "Bluetooth",
+        Link::Unknown => "connected",
+    }
+}
+
+pub fn kind(kind: DeviceKind) -> &'static str {
+    match kind {
+        DeviceKind::Mouse => "Mouse",
+        DeviceKind::Keyboard => "Keyboard",
+        DeviceKind::Headset => "Headset",
+        DeviceKind::Gamepad => "Controller",
+        DeviceKind::Microphone => "Microphone",
+        DeviceKind::Lighting => "Lighting",
+        DeviceKind::Display => "Display",
+        DeviceKind::Other => "Device",
+    }
+}
+
+/// "at 12:20" today, "Dec 22, 23:05" before.
+pub fn seen(device: &DeviceState, now: &Zoned) -> Option<String> {
+    moment(device.level?.read_at, now)
+}
+
+fn moment(at: u64, now: &Zoned) -> Option<String> {
+    let at = Timestamp::from_second(at.try_into().ok()?).ok()?;
+    let at = at.to_zoned(now.time_zone().clone());
+    let format = if at.date() == now.date() { "at %H:%M" } else { "%b %-d, %H:%M" };
+    Some(at.strftime(format).to_string())
+}
+
+pub fn overview(snapshot: &Snapshot) -> String {
+    let attention = snapshot.devices.iter().filter(|d| d.needs_attention()).count();
+    match attention {
+        0 if snapshot.scanning => "Checking your devices.".into(),
+        0 if snapshot.devices.iter().any(|d| d.status == Status::Active) => "All good.".into(),
+        0 => "No device needs attention.".into(),
+        1 => "1 device needs attention.".into(),
+        n => format!("{n} devices need attention."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hub_core::{BatteryReading, Outcome, Supported};
+
+    use super::*;
+
+    fn device() -> DeviceState {
+        DeviceState {
+            id: "x".into(),
+            name: "Mouse".into(),
+            kind: DeviceKind::Mouse,
+            link: Link::Receiver,
+            status: Status::Checking,
+            level: None,
+            coarse: false,
+            alert: Default::default(),
+            lights: None,
+            power: Default::default(),
+        }
+    }
+
+    fn at(text: &str) -> Zoned {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn an_old_level_always_carries_its_time() {
+        let now = at("2026-12-23T14:20[UTC]");
+        let mut d = device();
+        assert_eq!(summary(&d, &now), "Checking the battery");
+        let read = at("2026-12-23T12:20[UTC]").timestamp().as_second() as u64;
+        d.apply(BatteryReading::fresh(Some(64), Some(false)), read);
+        assert_eq!(summary(&d, &now), "In use, wireless receiver");
+        d.apply(BatteryReading::missing(Outcome::Asleep), read + 60);
+        assert_eq!(summary(&d, &now), "Sleeping, seen at 12:20");
+        d.apply(BatteryReading::missing(Outcome::Offline), read + 60);
+        d.status = Status::PluggedIn;
+        assert_eq!(summary(&d, &now), "Charging, level read at 12:20");
+        d.power.charging_since = Some(read + 60);
+        let later = at("2026-12-23T13:21[UTC]");
+        assert_eq!(summary(&d, &later), "Charging for 1 h, level read at 12:20");
+        d.power.full_at = Some(read + 5460);
+        assert_eq!(summary(&d, &later), "Charging for 1 h, full in about 30 min");
+        assert_eq!(charge(&d, &later).unwrap().1, "1 h");
+        d.status = Status::Disconnected;
+        assert_eq!(summary(&d, &at("2026-12-24T09:00[UTC]")), "Disconnected, seen Dec 23, 12:20");
+    }
+
+    #[test]
+    fn says_where_the_shared_effect_looks_different() {
+        let mut board = device();
+        board.name = "Board".into();
+        let plain = |effect| Supported { effect, color: false, brightness: false, speed: true };
+        board.lights = Some(Lights {
+            effects: [Effect::Static, Effect::Breathing, Effect::Wave].map(plain).into(),
+            onboard: true,
+            zones: Vec::new(),
+            lighting: None,
+            status: LightStatus::Idle,
+        });
+        let say =
+            |effect| shared_effect(Lighting { effect, ..Default::default() }, [&board].into_iter());
+        let alone = "Some devices run it alone, so they do not move in step.";
+        assert_eq!(say(Effect::Sparkle), format!("Board shows Breathe instead. {alone}"));
+        assert_eq!(say(Effect::Wave), format!("Board uses its own colors. {alone}"));
+        assert_eq!(say(Effect::Static), "The same on every device.");
+    }
+
+    #[test]
+    fn overview_does_not_claim_all_good_without_a_reading() {
+        let mut snapshot = Snapshot { devices: vec![device()], ..Default::default() };
+        assert_eq!(overview(&snapshot), "No device needs attention.");
+        snapshot.devices[0].apply(BatteryReading::fresh(Some(80), None), 1);
+        assert_eq!(overview(&snapshot), "All good.");
+        snapshot.devices[0].apply(BatteryReading::fresh(Some(9), None), 1);
+        assert_eq!(overview(&snapshot), "1 device needs attention.");
+    }
+}

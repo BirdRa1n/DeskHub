@@ -1,6 +1,7 @@
 //! Linux and macOS have no tray yet (phase 4): the agent only answers clients.
 
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::Duration;
 
 use anyhow::Result;
 
@@ -12,9 +13,9 @@ fn signal() -> &'static Signal {
 }
 
 #[derive(Clone)]
-pub struct Quitter;
+pub struct Handle;
 
-impl Quitter {
+impl Handle {
     pub fn for_this_thread() -> Self {
         Self
     }
@@ -24,7 +25,33 @@ impl Quitter {
         *done.lock().unwrap() = true;
         wake.notify_all();
     }
+
+    /// The window is started by hand until there is a tray.
+    pub fn open_window(&self) {}
+
+    pub fn set_startup(&self, _: bool) -> Result<(), String> {
+        Err("Not available on this system yet.".into())
+    }
 }
+
+pub fn startup() -> Option<bool> {
+    None
+}
+
+pub fn let_others_raise() {}
+
+/// Not needed yet: only the Windows installer replaces a running agent.
+pub fn watch_end(_: u32) -> impl FnOnce(Duration) -> bool {
+    |_| true
+}
+
+/// Desktop notifications come with the Linux and macOS phase.
+pub fn notify(title: &str, text: &str) {
+    eprintln!("{title}: {text}");
+}
+
+/// Not watched yet: effects keep moving while the screen is locked.
+pub fn watch_lock(_: impl Fn(bool) + Send + Sync + 'static) {}
 
 pub fn run() -> Result<()> {
     let (done, wake) = &**signal();
