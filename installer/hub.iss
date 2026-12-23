@@ -1,0 +1,179 @@
+﻿; Installs for the current user only, so it never asks for an administrator.
+; Built by scripts/installer.ps1, which defines AppName, AppVersion, DataName, Source and Notices.
+
+; The name before the change. An update cleans up what carried it.
+#define OldName "BatteryHub"
+#define Agent "hub-agent.exe"
+#define RunKey "Software\Microsoft\Windows\CurrentVersion\Run"
+
+[Setup]
+; Identifies the app across versions. Never change it, not even with a new name.
+AppId={{57E8BE57-4B0D-4E6C-9C61-3D3F1D3A4C0B}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher={#AppName} contributors
+AppPublisherURL=https://github.com/BirdRa1n/DeskHub
+VersionInfoVersion={#AppVersion}
+PrivilegesRequired=lowest
+DefaultDirName={localappdata}\Programs\{#AppName}
+DisableProgramGroupPage=yes
+DisableReadyPage=yes
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.18362
+OutputBaseFilename={#AppName}-{#AppVersion}-setup
+SetupIconFile=..\assets\icon.ico
+UninstallDisplayIcon={app}\{#Agent}
+WizardStyle=modern dynamic
+Compression=lzma2/max
+SolidCompression=yes
+CloseApplications=yes
+RestartApplications=no
+
+[Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+
+[CustomMessages]
+en.Autostart=Start with Windows, in the background
+pt.Autostart=Iniciar com o Windows, em segundo plano
+en.RemoveData=Also delete your settings, profiles and battery history?
+pt.RemoveData=Apagar também suas configurações, perfis e histórico de bateria?
+en.StillRunning=%1 could not be closed. Quit it from its tray icon and try again.
+pt.StillRunning=Não foi possível fechar o %1. Saia dele pelo ícone da bandeja e tente de novo.
+
+[Tasks]
+; Asked once. Later the user decides in the tray menu, and an update does not change that.
+Name: "autostart"; Description: "{cm:Autostart}"; Check: not IsUpdate
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
+
+[Files]
+Source: "{#Source}\{#Agent}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Source}\hub-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Source}\hub-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\NOTICE"; DestDir: "{app}"; DestName: "NOTICE.txt"; Flags: ignoreversion
+Source: "{#Notices}"; DestDir: "{app}"; DestName: "THIRD-PARTY.txt"; Flags: ignoreversion
+
+[InstallDelete]
+Type: files; Name: "{userprograms}\{#OldName}.lnk"; Check: IsUpdate
+Type: files; Name: "{userdesktop}\{#OldName}.lnk"; Check: IsUpdate
+
+[Icons]
+Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#Agent}"
+Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#Agent}"; Tasks: desktopicon
+
+[Registry]
+; The same as in autostart.rs.
+Root: HKCU; Subkey: "{#RunKey}"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#Agent}"" --background"; Tasks: autostart
+
+[Run]
+Filename: "{app}\{#Agent}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; A silent update brings back the agent that it closed.
+Filename: "{app}\{#Agent}"; Parameters: "--background"; Flags: nowait; Check: ShouldRestart
+
+[Code]
+var
+  WasRunning: Boolean;
+
+function IsUpdate: Boolean;
+begin
+  Result := RegKeyExists(HKCU,
+    'Software\Microsoft\Windows\CurrentVersion\Uninstall\{57E8BE57-4B0D-4E6C-9C61-3D3F1D3A4C0B}_is1');
+end;
+
+function ShouldRestart: Boolean;
+begin
+  Result := WasRunning and WizardSilent;
+end;
+
+{ Asks the installed agent, which speaks the same protocol as the one that is running.
+  Its exit code is 0 when none runs any more. }
+function StopAgent: Boolean;
+var
+  Code: Integer;
+  Agent: String;
+begin
+  Agent := ExpandConstant('{app}\{#Agent}');
+  Result := not FileExists(Agent)
+    or (Exec(Agent, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0));
+end;
+
+{ A file of a running program cannot be opened for writing. }
+function IsRunning: Boolean;
+var
+  Agent: String;
+  Stream: TFileStream;
+begin
+  Agent := ExpandConstant('{app}\{#Agent}');
+  Result := False;
+  if FileExists(Agent) then
+    try
+      Stream := TFileStream.Create(Agent, fmOpenReadWrite or fmShareDenyNone);
+      Stream.Free;
+    except
+      Result := True;
+    end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  WasRunning := IsRunning;
+  if not StopAgent then
+    Result := FmtMessage(CustomMessage('StillRunning'), ['{#AppName}']);
+end;
+
+{ Whether an entry starts this copy. One of another copy stays. }
+function StartsThis(Name: String; var Command: String): Boolean;
+begin
+  Result := RegQueryStringValue(HKCU, '{#RunKey}', Name, Command)
+    and (Pos(Lowercase(ExpandConstant('{app}\')), Lowercase(Command)) > 0);
+end;
+
+procedure CurStepChanged(Step: TSetupStep);
+var
+  Command: String;
+begin
+  if (Step = ssPostInstall) and StartsThis('{#OldName}', Command) then
+  begin
+    RegWriteStringValue(HKCU, '{#RunKey}', '{#AppName}', Command);
+    RegDeleteValue(HKCU, '{#RunKey}', '{#OldName}');
+  end;
+end;
+
+{ Only the files of this program, as another one can use a folder with the same name. }
+procedure DeleteData(Folder: String);
+begin
+  DeleteFile(Folder + '\devices.json');
+  DeleteFile(Folder + '\desk.json');
+  DeleteFile(Folder + '\places.json');
+  DeleteFile(Folder + '\joined.json');
+  DeleteFile(Folder + '\settings.json');
+  DeleteFile(Folder + '\history.txt');
+  DelTree(Folder + '\*.new', False, True, False);
+  DelTree(Folder + '\*.json.broken', False, True, False);
+  RemoveDir(Folder);
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := StopAgent;
+  if not Result then
+    SuppressibleMsgBox(FmtMessage(CustomMessage('StillRunning'), ['{#AppName}']), mbError, MB_OK, IDOK);
+end;
+
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  Command: String;
+begin
+  if Step <> usPostUninstall then
+    Exit;
+  { The tray menu can also have written it. }
+  if StartsThis('{#AppName}', Command) then
+    RegDeleteValue(HKCU, '{#RunKey}', '{#AppName}');
+  { Silently, the data stays. }
+  if DirExists(ExpandConstant('{localappdata}\{#DataName}'))
+    and (SuppressibleMsgBox(CustomMessage('RemoveData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES) then
+    DeleteData(ExpandConstant('{localappdata}\{#DataName}'));
+end;
