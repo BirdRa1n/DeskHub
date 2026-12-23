@@ -1,0 +1,10 @@
+[package]
+name = "hub-wdbm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+cc = { version = "1", features = ["parallel"] }

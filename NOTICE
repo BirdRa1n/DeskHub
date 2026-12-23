@@ -6,4 +6,24 @@ Wireless-Device-Battery-Monitor (BatteryHub by krisgfx9)
   https://github.com/krisgfx9/Wireless-Device-Battery-Monitor
   License: GPL-3.0
   Commit:  c745b8f81357fd368a506d3080117f50b14d82f7
-  Ported:  crates/hub-drivers/src/xenta.rs, crates/hub-drivers/src/rongyuan.rs
+  Ported:  crates/hub-drivers/src/xenta.rs, crates/hub-drivers/src/rongyuan.rs,
+           crates/hub-drivers/src/playstation.rs, crates/hub-drivers/src/logitech.rs,
+           crates/hub-drivers/src/razer.rs, crates/hub-drivers/src/steelseries.rs,
+           crates/hub-drivers/src/corsair.rs, crates/hub-drivers/src/hyperx.rs,
+           crates/hub-drivers/src/xbox.rs, crates/hub-wdbm/src/bridge.cpp
+  Copied:  crates/hub-wdbm/vendor (unchanged, with its license)
+
+sharkfin
+  https://github.com/dniminenn/sharkfin
+  License: GPL-3.0
+  Commit:  5402ec28bce88e0654df9b8ce8e58d5f98764149
+  Ported:  crates/hub-drivers/src/rongyuan.rs (relay to the keyboard),
+           crates/hub-drivers/src/rongyuan_lights.rs (speed, differences between models)
+  Data:    crates/hub-drivers/data/rongyuan-boards.tsv
+
+OpenRGB
+  https://github.com/CalcProgrammer1/OpenRGB
+  License: GPL-2.0-or-later, used here under GPL-3.0
+  Commit:  a4d6ce27d8c031390cefa133e18d0257e3b898f2
+  Ported:  crates/hub-drivers/src/asrock.rs, crates/hub-drivers/src/rongyuan_lights.rs,
+           crates/hub-drivers/src/dualshock4.rs

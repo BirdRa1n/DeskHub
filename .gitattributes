@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Copied sources stay exactly as they are.
+crates/hub-wdbm/vendor/** -text linguist-vendored
