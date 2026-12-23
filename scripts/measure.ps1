@@ -2,6 +2,8 @@
 # Starts its own agent and window, and stops only those.
 param([int]$Seconds = 15)
 $ErrorActionPreference = 'Stop'
+# Keeps the user's history out of the test.
+if (-not $env:HUB_DATA_DIR) { $env:HUB_DATA_DIR = Join-Path ([IO.Path]::GetTempPath()) 'hub-measure' }
 $bin = Join-Path $PSScriptRoot '..\target\release'
 
 function Measure-Process($Process, $Label) {
@@ -22,7 +24,7 @@ function Measure-Process($Process, $Label) {
     }
 }
 
-$agent = Start-Process "$bin\hub-agent.exe" -PassThru
+$agent = Start-Process "$bin\hub-agent.exe" -ArgumentList '--background' -PassThru
 $ui = $null
 try {
     Start-Sleep -Seconds 3

@@ -2,6 +2,32 @@
 
 Reproduce with `scripts/measure.ps1` after `cargo build --release`. Results depend on the machine.
 
+## Lighting, 2026-12-23
+
+Same machine and method, with no lights controlled.
+
+| Scenario | Private working set | Private commit | CPU (of one core) | RAM target |
+|---|---|---|---|---|
+| Agent idle | 1.4 MB | 2.0 MB | 0% | 15 MB |
+| Agent after serving the window | 1.5 MB | 2.1 MB | 0% | 15 MB |
+| Dashboard open, idle | 16.2 MB | 85.5 MB | 1.1% | 150 MB |
+
+- An agent with a moving effect is not measured yet: it needs the controller turned on.
+
+## Battery monitoring, 2026-12-23
+
+Same machine and method. The agent now watches and reads the devices of this PC.
+
+| Scenario | Private working set | Private commit | CPU (of one core) | RAM target |
+|---|---|---|---|---|
+| Agent idle | 1.3 MB | 1.8 MB | 0% | 15 MB |
+| Agent after serving the window | 1.3 MB | 1.8 MB | 0% | 15 MB |
+| Dashboard open, idle | 16.1 MB | 85.4 MB | 0.8% | 150 MB |
+
+- 15 s can miss a routine read, which happens every 1 to 5 minutes.
+- The idle CPU of the window comes with GPUI: on Windows it keeps a thread that wakes at every screen refresh.
+- There is still no long leak test.
+
 ## Phase 0B, 2026-12-23
 
 Windows 11, Ryzen 5 5600X, RTX 5070. Release build, 15 s per scenario, one run.

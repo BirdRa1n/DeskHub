@@ -11,7 +11,7 @@ The goal is a single desktop app that monitors the battery of mice, keyboards, h
 - Windows first. Linux and macOS build and run tests in CI from the start.
 - Code, documents, commits and branches are in English.
 
-**Name:** the reference project is now also called "BatteryHub". Ours must change before the first public release. Crates use the neutral `hub-` prefix, and the app's name, ID and folders live only in `hub-core/src/branding.rs`.
+**Name:** DeskHub, called BatteryHub until December 2026, a name that the reference project also uses. Other programs are called DeskHub too, among them a desk booking app. Crates use the neutral `hub-` prefix, and the app's name, ID and folders live only in `hub-core/src/branding.rs`.
 
 ## What we learned from the references
 
@@ -33,7 +33,7 @@ Lessons from the battery monitor that became rules:
 
 | Device | ID | Status in the references |
 |---|---|---|
-| Keyboard, cable and receiver | 3151:4015 / 3151:4011 | Battery on the receiver: `rongyuan.cpp`. RGB: `RoyuanKeyboardController`. PID 4015 is shared by the Attack Shark K86 **and** the Akko 5075B Plus: confirm the model before writing |
+| Keyboard, cable and receiver | 3151:4015 / 3151:4011 | Battery on the receiver: `rongyuan.cpp`. RGB: `RoyuanKeyboardController`. PID 4015 is shared by the Attack Shark K86 **and** the Akko 5075B Plus. The user confirmed that this one is a K86, and the driver tells them apart by product name |
 | Attack Shark X6 / R1 mouse | 1D57:FA60 | Battery: Xenta in `misc_mice.cpp`, listen only. The model is byte 1 of the frame. No RGB found |
 | DualShock 4 (Bluetooth) | 054C:05C4 | Battery: `playstation.cpp`. LED: `SonyGamepadController` |
 | ASRock B550M Legendary motherboard | 26CE:01A2 | USB RGB: `ASRockPolychromeUSBController`. Fans: model not found in LibreHardwareMonitor |
@@ -62,18 +62,18 @@ This split is what keeps usage low: closing the window ends the whole graphical 
 | Scenario | Private RAM | CPU |
 |---|---|---|
 | Agent idle | up to 15 MB | below 0.1% |
-| Agent with an RGB effect at 30 fps | up to 25 MB | below 1% |
+| Agent with a moving RGB effect | up to 25 MB | below 1% |
 | Window open | up to 150 MB | near 0% without animation |
 
 ### Workspace
 
 ```
 crates/
-  hub-core/       types, traits, reading policies, branding
+  hub-core/       types, light effects, branding
   hub-transport/  HID, Bluetooth, serial, hotplug (one backend per system)
   hub-drivers/    battery and RGB, one module per protocol family
-  hub-engine/     effects, layout, profiles, scheduler (phase 2)
   hub-ipc/        messages and protocol version
+  hub-wdbm/       borrowed C++ battery drivers, Windows only
   hub-agent/      resident process and tray
   hub-ui/         GPUI
   hub-cli/        diagnostics
@@ -96,17 +96,85 @@ These are the target; phase 0 implements only part of them.
 
 - HID: the `hidapi` crate behind the `HidTransport` trait. The trait also allows a simulated transport in tests and our own Win32 backend if read-only or zero-access opens are missing.
 - Bluetooth: Windows APIs through `windows`; `bluer` on Linux; `btleplug` for BLE.
-- Tray: `tray-icon`, in the agent. History: SQLite. Settings: TOML.
+- Tray: `tray-icon`, in the agent. History and settings: plain files, see [stored data](#stored-data).
 - IPC: named pipe / Unix socket, reachable by the current user only, with no network port.
 - UI: `gpui` 0.3 and `gpui-component` 1.1 (both Apache-2.0), with pinned versions. GPUI is still pre-1.0, so `hub-ui` holds no business logic.
 
-**Limit found in `hidapi` (Windows):** it silently omits devices that another program opened with exclusive access. Phase 1 must enumerate presence through Windows itself and show "in use by another app".
+**Limit found in `hidapi` (Windows):** it silently omits devices that another program opened with exclusive access. `hub-transport` therefore also asks Windows for the present HID interfaces and reports the locked ones as "in use by another app".
+
+### Battery monitor
+
+One thread in the agent (`monitor.rs`) finds devices, reads them and sleeps in between.
+
+- Windows announces arrivals and removals; a rescan every 5 minutes (30 s on other systems) covers the rest.
+- A device with a level is read every 5 minutes, or every minute while charging. After a miss: 3, 5, 10 and 15 s, then every 1 to 10 minutes depending on the state.
+- Drivers take exact products, or a protocol that the device announces. Each gets one collection per unit and the list of all others, since some protocols use two.
+- A driver can name the unit itself, for example by its HID++ unit id. The cable and the receiver then show up as one device. Razer, SteelSeries and HyperX have no such id, so there the model name joins them.
+- A product without a level, a driver that recognizes it or lights is not listed with the devices. It goes to the unknown devices on the settings page, which covers empty receivers and devices held by another program.
+- "No reading" appears only after 3 misses. The last level is kept with its time, also across restarts.
+- Clients ask for the snapshot after the revision they have, and the agent answers when it changes. Nobody polls.
+
+### Stored data
+
+The agent writes to `%LOCALAPPDATA%\deskhub` (`~/.local/state` on Linux, `Application Support` on macOS), or to `HUB_DATA_DIR` when set. A `batteryhub` folder from before the name changed is moved at the first start.
+
+- `devices.json`: last level, alert rule, chosen lights and what was learned about the battery of each device.
+- `settings.json`: which notifications are shown. The start with Windows is only in the registry.
+- `desk.json`: places of the devices, the effect for all of them and the profiles.
+- `history.txt`: one line per sample, `<unix seconds> <device id> <percent> <charging>`. A sample is added when the level or the charging state changes, and at least once an hour. Samples older than 30 days are dropped.
+
+Plain files replace the SQLite of the original plan: a few dozen lines per device and day do not justify a C dependency in the resident process.
+
+Low battery alerts use the tray icon, so they need no registration in the system. By default a device alerts once per discharge, at 20%. Two more can be turned off in the settings: a full battery, and about 2 hours of use left.
+
+## Learned battery life
+
+`hub-agent/src/learn.rs` learns from every device by itself. Nothing leaves the computer.
+
+- **Use:** time counts only between readings at most 10 minutes apart. What is lost while the device sleeps counts as lost in use. The estimate appears after 1 hour of use and 10% of the battery (20% for devices that report in steps of 10%).
+- **Charges:** start, end and the levels around them, for the last 20. A device on a cable that hides the level gets its final level from the first wireless reading within 30 minutes.
+- **Charging pace:** learned from charges with both levels. One that is found at 100% teaches nothing unless the device said when it got there.
+- **Newer data weighs more:** the totals are halved after a full battery of discharge or charge.
+- A charge that nobody watched for over an hour, for example with the computer off, is closed where it was last seen.
+
+### Windows installation
+
+- Inno Setup, for the current user only: no administrator, in `%LOCALAPPDATA%\Programs`.
+- The shortcut starts `hub-agent`, which opens the window. With an agent already running, it brings that window to the front.
+- Starting with Windows is the user's `Run` registry key, with `--background`. The installer offers it once; later the tray menu changes it, and updates keep that choice.
+- An update asks the agent to end through `hub-agent --quit`, which waits until its files are free. A silent update starts it again in the background.
+- Uninstalling asks whether to delete the stored data, and keeps it by default.
+- The executables carry the C runtime, because Windows does not come with `VCRUNTIME140.dll`.
+- The licenses of the libraries are installed as `THIRD-PARTY.txt`.
+- `AppId` in `installer/hub.iss` identifies the app across versions and must never change. A new product name also needs the old `Run` value and data folder to be moved.
+
+### One device, several connections
+
+Devices that identify themselves are joined by that identity. The agent remembers which one was last in each place of a receiver (`places.json`), because a receiver cannot tell while the device is away. `PluggedIn` with a level means a wireless device on its cable: it counts as charging, and the old level is always shown with its time. The agent cannot see whether the cable really charges.
+
+For products that do not identify themselves, the agent learns the pair. If a USB product appears while it runs, and the only wireless device of the same maker and kind, read in the last 15 minutes, falls silent, then the product is its cable. That is remembered in `places.json`, and undone when both are in use at once.
+
+### Devices without a driver of our own
+
+On Windows, `hub-wdbm` runs the C++ drivers of the battery reference for them, unchanged. Our drivers go first: those are tested, know the lights and work on every system. A borrowed driver is replaced by one of ours when it matters. See [wdbm.md](protocols/wdbm.md).
 
 ### RGB engine
 
 - Prefer firmware modes: send once and stop. Stream frames only for synchronized effects.
-- Effects are computed on a virtual canvas and sampled at each LED's position, with a per-device fps limit, and sent only when the frame changes.
-- Pause on lock screen or suspend. Initial effects: static, breathing, wave, rainbow, gradient, battery level.
+- Effects are pure functions of time and position (`hub-core/src/lighting.rs`). The agent and the preview in the window share them.
+- One thread in the agent (`lights.rs`) sends at most 20 frames per second, and only when the frame changes. It sleeps unless an effect is moving.
+- Moving effects pause while the screen is locked (Windows only so far).
+- A device is left alone until the user chooses an effect for it. "Leave lights alone" goes back to that.
+- Devices that remember their lights, such as the ASRock board and the Rongyuan keyboards, run the effect themselves. They are written to only after a choice, once.
+- While OpenRGB, SignalRGB or the vendor's program runs, nothing is sent and the window names the program. The background service of SignalRGB alone does not count: we assume that it does not control these devices.
+
+**Desk** (`hub-core/src/desk.rs`):
+
+- The desk has 1000 by 440 units. Devices with lights start where such devices usually are, until the user moves them.
+- The effect for all devices covers their own choices without changing them. When it is turned off, each device gets its own lights back.
+- A device that lacks the effect gets a similar one: breathing for a moving effect, otherwise one color. The window says so.
+- Devices that the agent sends frames to share one clock, and each LED sees the effect at its place on the desk. Devices that run effects themselves only get the effect, its color and its direction if they take one. They do not see their place and do not move in step.
+- A profile keeps the effect for all devices and the choice of each one, but not the places. Devices that it does not know keep their lights.
 
 ### Hardware safety
 
@@ -137,7 +205,7 @@ At least 5 truly distinct visual directions, as navigable HTML. Each shows the s
 
 ### Phase 2: USB RGB, completing v0.1
 1. RGB model, effects engine, profiles and layout.
-2. Local controllers: DualShock 4, ASRock Polychrome USB, and Royuan once the model is confirmed.
+2. Local controllers: DualShock 4, ASRock Polychrome USB, and the Attack Shark K86.
 3. Families: Razer, Logitech, Corsair, SteelSeries, HyperX and QMK.
 4. Optional bridge as an OpenRGB SDK client, for devices not ported yet.
 5. Per-user Windows installer and optional autostart.

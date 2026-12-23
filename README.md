@@ -1,22 +1,30 @@
-# BatteryHub (provisional name)
+# DeskHub
 
 A peripheral hub written in Rust: battery levels, RGB and, later, fans. The resident process is separate from the window, so it stays light in the background.
 
-**Status:** phase 0, foundation. There is no usable release yet. See the [architecture and roadmap](docs/architecture.md).
-
-> [BatteryHub by krisgfx9](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) already uses this name. Ours will change before the first release.
+**Status:** phase 2, RGB. There is no usable release yet. The window shows the battery and controls the lights of the devices listed in [`docs/protocols`](docs/protocols/README.md). See the [architecture and roadmap](docs/architecture.md).
 
 ## Build
 
-Requires Rust 1.92 or newer. Windows also needs the MSVC build tools and the Windows SDK. Linux dependencies are listed in [`ci.yml`](.github/workflows/ci.yml).
+Requires Rust 1.92 or newer. Windows also needs the MSVC build tools (C++) and the Windows SDK. Linux dependencies are listed in [`ci.yml`](.github/workflows/ci.yml).
 
 ```
 cargo build --release
 ```
 
-- `hub-agent`: the resident process. On Windows it shows the tray icon.
-- `hub-ui`: the window. The agent opens it from the tray.
+- `hub-agent`: the resident process. On Windows it shows the tray icon and opens the window; `--background` starts without the window.
+- `hub-ui`: the window. On Windows the agent opens it.
 - `hub-cli`: diagnostics. Run it without arguments to see the commands.
+
+### Windows installer
+
+Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\installer.ps1
+```
+
+The result is in `target\installer`. It is not signed, so Windows SmartScreen can warn about it.
 
 ## License
 
