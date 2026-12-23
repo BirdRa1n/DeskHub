@@ -1,0 +1,9 @@
+This program is licensed under the GNU General Public License v3.0 (see LICENSE).
+
+It contains code ported to Rust from:
+
+Wireless-Device-Battery-Monitor (BatteryHub by krisgfx9)
+  https://github.com/krisgfx9/Wireless-Device-Battery-Monitor
+  License: GPL-3.0
+  Commit:  c745b8f81357fd368a506d3080117f50b14d82f7
+  Ported:  crates/hub-drivers/src/xenta.rs, crates/hub-drivers/src/rongyuan.rs
