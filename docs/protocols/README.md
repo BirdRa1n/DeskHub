@@ -7,6 +7,8 @@ One file per family. Every port records its origin, commit and what was tested o
 | [Wireless-Device-Battery-Monitor](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) | GPL-3.0 | `c745b8f81357fd368a506d3080117f50b14d82f7` |
 | [OpenRGB](https://github.com/CalcProgrammer1/OpenRGB) | GPL-2.0-or-later | `a4d6ce27d8c031390cefa133e18d0257e3b898f2` |
 | [sharkfin](https://github.com/dniminenn/sharkfin) | GPL-3.0 | `5402ec28bce88e0654df9b8ce8e58d5f98764149` |
+| [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | MPL-2.0 | `7da52322f125211eb1a0f2a57b09dcb73333a1b1` |
+| [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | LGPL-2.1 | `b232c3aa73273dd5c5674a31719f309569a6ff15` |
 
 | Family | Devices | Tested on hardware |
 |---|---|---|
@@ -31,6 +33,8 @@ Lights, ported from OpenRGB (Rongyuan also from sharkfin, VIA written from its p
 | [VIA](via.md) | QMK keyboards on their cable: one color and off | no |
 | [Inside the computer](openrgb.md) | memory modules and 936 graphics cards, on Windows | memory: yes, with four ENE modules; graphics cards: no |
 | [PlayStation](playstation.md#light-bar) | light bar of the DualShock 4 | no |
+
+Fans and temperatures, on Windows: see [fans.md](fans.md).
 
 Families that were not tested on hardware are **experimental**. They pass tests with frames built from the reference's documentation and tests, which does not prove that a real device behaves the same.
 

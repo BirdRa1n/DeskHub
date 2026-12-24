@@ -1,8 +1,8 @@
 # DeskHub
 
-A peripheral hub written in Rust: battery levels, RGB and, later, fans. The resident process is separate from the window, so it stays light in the background.
+A peripheral hub written in Rust: battery levels, RGB and fans. The resident process is separate from the window, so it stays light in the background.
 
-**Status:** phase 2, RGB. There is no usable release yet. The window shows the battery and controls the lights of the devices listed in [`docs/protocols`](docs/protocols/README.md). See the [architecture and roadmap](docs/architecture.md).
+**Status:** phase 3, fans. There is no usable release yet. The window shows the battery and controls the lights of the devices listed in [`docs/protocols`](docs/protocols/README.md). It reads temperatures and fans on Windows; which fans it can control is in [`fans.md`](docs/protocols/fans.md). See the [architecture and roadmap](docs/architecture.md).
 
 ## Build
 
@@ -14,7 +14,7 @@ cargo build --release
 
 - `hub-agent`: the resident process. On Windows it shows the tray icon and opens the window; `--background` starts without the window.
 - `hub-ui`: the window. On Windows the agent opens it.
-- `hub-helper`: optional service for the lights of memory modules and graphics cards, turned on in the settings. Memory also needs [PawnIO](https://pawnio.eu).
+- `hub-helper`: optional service for the fans and for the lights of memory modules and graphics cards, turned on in the settings. Memory, motherboard fans and the processor temperature also need [PawnIO](https://pawnio.eu).
 - `hub-cli`: diagnostics. Run it without arguments to see the commands.
 
 ### Windows installer

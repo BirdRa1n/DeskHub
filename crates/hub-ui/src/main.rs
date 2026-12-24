@@ -3,8 +3,10 @@
 
 mod assets;
 mod chart;
+mod curve;
 mod desk_page;
 mod device_page;
+mod fans_page;
 mod lighting_page;
 mod settings_page;
 mod text_field;
@@ -27,6 +29,7 @@ use jiff::Zoned;
 
 use chart::Range;
 use desk_page::DeskEditor;
+use fans_page::FanEditor;
 use lighting_page::LightEditor;
 use settings_page::SettingsEditor;
 use theme::Theme;
@@ -48,6 +51,7 @@ enum Agent {
 enum Page {
     Dashboard,
     Desk,
+    Fans,
     Settings,
     /// By id. The dashboard shows while there is no such device.
     Device(String),
@@ -67,11 +71,14 @@ enum Drag {
     Brightness,
     Speed,
     Hue,
+    Fan,
 }
 
 struct Main {
     agent: Agent,
     page: Page,
+    /// The window is in front.
+    active: bool,
     tab: Tab,
     focus: FocusHandle,
     font: SharedString,
@@ -88,10 +95,11 @@ struct Main {
     draft: Option<(String, AlertRule)>,
     dragging: Option<Drag>,
     saving: bool,
-    sliders: [Rc<Cell<Bounds<Pixels>>>; 4],
+    sliders: [Rc<Cell<Bounds<Pixels>>>; 5],
 
     lights: LightEditor,
     desk: DeskEditor,
+    fans: FanEditor,
     settings: SettingsEditor,
 }
 
@@ -101,7 +109,8 @@ impl Main {
         window.focus(&focus, cx);
         cx.observe_window_appearance(window, |_, _, cx| cx.notify()).detach();
         cx.observe_window_activation(window, |this, window, cx| {
-            if !window.is_window_active() {
+            this.active = window.is_window_active();
+            if !this.active {
                 this.stop_preview(cx);
             }
         })
@@ -114,6 +123,7 @@ impl Main {
         Self {
             agent: Agent::Connecting,
             page: Page::Dashboard,
+            active: true,
             tab: Tab::Battery,
             focus,
             font,
@@ -128,6 +138,7 @@ impl Main {
             sliders: Default::default(),
             lights: LightEditor::default(),
             desk: DeskEditor::new(cx),
+            fans: FanEditor::default(),
             settings: SettingsEditor::default(),
         }
     }
@@ -210,6 +221,10 @@ impl Main {
         if self.page == Page::Settings {
             self.load_startup(cx);
         }
+        if self.page == Page::Fans {
+            self.follow_fans(cx);
+        }
+        self.close_fan();
         self.lights.reset();
         self.desk.reset();
         self.cursor = None;
@@ -258,13 +273,16 @@ impl Main {
         let current = self.opened().map(|d| d.id.as_str());
         let on_desk = self.page == Page::Desk;
         let on_settings = self.page == Page::Settings;
-        let on_dashboard = current.is_none() && !on_desk && !on_settings;
+        let on_fans = self.page == Page::Fans;
+        let on_dashboard = current.is_none() && !on_desk && !on_fans && !on_settings;
         let dashboard = item("nav".into(), "Dashboard".into(), "dashboard.svg", on_dashboard)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.show(Page::Dashboard, cx);
             }));
         let desk = item("nav-desk".into(), "Desk".into(), "desk.svg", on_desk)
             .on_click(cx.listener(|this, _, _, cx| this.show(Page::Desk, cx)));
+        let fans = item("nav-fans".into(), "Fans".into(), "fan.svg", on_fans)
+            .on_click(cx.listener(|this, _, _, cx| this.show(Page::Fans, cx)));
         let settings = item("nav-settings".into(), "Settings".into(), "settings.svg", on_settings)
             .on_click(cx.listener(|this, _, _, cx| this.show(Page::Settings, cx)));
         let mut devices = Vec::new();
@@ -315,6 +333,7 @@ impl Main {
                     .overflow_y_scroll()
                     .child(dashboard)
                     .child(desk)
+                    .child(fans)
                     .when(!devices.is_empty(), |s| {
                         s.child(
                             div()
@@ -438,6 +457,9 @@ impl Main {
         };
         if self.page == Page::Settings {
             return self.settings_page(snapshot, theme, cx);
+        }
+        if self.page == Page::Fans {
+            return self.fans_page(theme, cx);
         }
         if let Some(device) = self.opened() {
             return self.device_page(device, theme, cx);

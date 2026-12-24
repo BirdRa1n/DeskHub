@@ -19,6 +19,13 @@ pub struct SettingsEditor {
     helper_failed: bool,
 }
 
+impl SettingsEditor {
+    /// For the answer to what Windows asks.
+    pub fn is_waiting(&self) -> bool {
+        self.helper
+    }
+}
+
 impl Main {
     pub fn load_startup(&mut self, cx: &mut Context<Self>) {
         let reply = cx.background_executor().spawn(async { hub_ipc::call(&Request::Startup) });
@@ -67,7 +74,7 @@ impl Main {
     }
 
     /// Windows asks the user first, so this can take long.
-    fn change_helper(&mut self, install: bool, cx: &mut Context<Self>) {
+    pub fn change_helper(&mut self, install: bool, cx: &mut Context<Self>) {
         if self.settings.helper {
             return;
         }
@@ -96,7 +103,7 @@ impl Main {
     }
 
     fn helper_row(&self, snapshot: &Snapshot, theme: Theme, cx: &mut Context<Self>) -> Option<Div> {
-        const LABEL: &str = "Memory and graphics card lights";
+        const LABEL: &str = "Lights and fans inside the computer";
         let hint = match (self.settings.helper, self.settings.helper_failed) {
             (true, _) => "Waiting for Windows.".into(),
             (_, true) => "That did not work. Try again.".into(),
@@ -185,7 +192,10 @@ impl Main {
             .flex_col()
             .child(heading("Settings"))
             .children(startup.map(|row| section("General").child(row)))
-            .children(self.helper_row(snapshot, theme, cx).map(|row| section("Lights").child(row)))
+            .children(
+                self.helper_row(snapshot, theme, cx)
+                    .map(|row| section("Inside the computer").child(row)),
+            )
             .child(section("Notifications").child(notifications))
             .child(
                 section("Unknown devices")

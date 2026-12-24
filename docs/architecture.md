@@ -49,10 +49,10 @@ OpenRGB, SignalRGB and PawnIO are installed. Close SignalRGB and OpenRGB during 
 hub-ui (GPUI, only while open) ────┐
 hub-cli ───────────────────────────┤ versioned local IPC
                                    ▼
-hub-agent (always on, no admin): tray, HID/BT, battery, RGB engine, profiles
-                                   │ two requests: list and apply
+hub-agent (always on, no admin): tray, HID/BT, battery, RGB engine, profiles, choices for fans
+                                   │ four requests: parts, apply, fans and control
                                    ▼
-hub-helper (optional privileged service): memory and graphics card lights; later fans
+hub-helper (optional privileged service): memory and graphics card lights; temperatures and fans
 ```
 
 This split is what keeps usage low: closing the window ends the whole graphical process. PawnIO requires administrator rights, so only the optional helper is privileged.
@@ -75,6 +75,7 @@ crates/
   hub-ipc/        messages and protocol version
   hub-wdbm/       borrowed C++ battery drivers, Windows only
   hub-openrgb/    borrowed C++ controllers of memory and graphics cards, Windows only
+  hub-fans/       temperatures and fan control, runs in the helper, Windows only
   hub-agent/      resident process and tray
   hub-ui/         GPUI
   hub-cli/        diagnostics
@@ -122,6 +123,7 @@ The agent writes to `%LOCALAPPDATA%\deskhub` (`~/.local/state` on Linux, `Applic
 - `devices.json`: last level, alert rule, chosen lights and what was learned about the battery of each device.
 - `settings.json`: which notifications are shown. The start with Windows is only in the registry.
 - `desk.json`: places of the devices, the effect for all of them and the profiles.
+- `fans.json`: the fans that the user controls, with their speed or curve. All others are left to the computer.
 - `history.txt`: one line per sample, `<unix seconds> <device id> <percent> <charging>`. A sample is added when the level or the charging state changes, and at least once an hour. Samples older than 30 days are dropped.
 
 Plain files replace the SQLite of the original plan: a few dozen lines per device and day do not justify a C dependency in the resident process.
@@ -183,12 +185,21 @@ On Windows, `hub-wdbm` runs the C++ drivers of the battery reference for them, u
 Memory modules and graphics cards are behind buses that Windows only opens to administrators. The app stays without those rights:
 
 - `hub-helper` is a service that the user turns on in the settings. Windows asks once. It copies itself to `Program Files`, because a service with all rights must not run from a folder that other programs can write to.
-- It starts on demand, looks for hardware at the first request and ends after 5 minutes without one. The lights stay as they are.
-- It takes two requests (`hub-ipc/src/helper.rs`): list the parts, and apply an effect to one of them. Whoever is signed in at this computer can send them, so they carry no address and no bytes. Nobody can over the network.
+- It starts on demand, looks for hardware at the first request and ends after 5 minutes without one, unless it controls a fan. The lights stay as they are.
+- It takes four requests (`hub-ipc/src/helper.rs`): list the parts, apply an effect to one of them, read the fans, and set the rules for them. Whoever is signed in at this computer can send them, so they carry no address and no bytes. Nobody can over the network.
 - `hub-openrgb` blocks every write to the addresses where memory modules keep their identification, whatever a controller asks for. See [openrgb.md](protocols/openrgb.md).
 - The agent talks to it on its own thread (`inside.rs`), so the seconds that a search takes do not stop the other lights.
 - Equal modules are one device, "RGB memory". Lights that the hardware forgets without power are sent again at each start and after sleep.
 - Nothing is searched for while OpenRGB or SignalRGB runs. The agent looks again every minute.
+
+### Fans
+
+See [fans.md](protocols/fans.md) for the hardware and what happens when something fails.
+
+- The helper follows the temperatures and sets the speeds. The agent only keeps the choices of the user and repeats all of them every 10 seconds. That is also the sign of life without which the helper gives the fans back.
+- Without a choice the agent sends nothing and the helper is not started.
+- Speeds and temperatures are read only while the fans page is open, every 2 seconds, or every 10 when another window is in front. They are not part of the snapshot, so other clients do not wake up for them.
+- When two users are signed in and both chose speeds, the last one to repeat them wins. Meant for one user at a time.
 
 ### Hardware safety
 
@@ -225,7 +236,7 @@ At least 5 truly distinct visual directions, as navigable HTML. Each shows the s
 5. Per-user Windows installer and optional autostart.
 
 ### Phase 3: v0.2, fans and internal components
-`hub-helper` with PawnIO; sensors and fan curves; RAM (ENE) and GPU RGB. Read-only first: identify this motherboard's Super I/O and validate the sensors before allowing writes.
+`hub-helper` with PawnIO; sensors and fan curves; RAM (ENE) and GPU RGB. Fans are written, see [Fans](#fans); no motherboard is released for control yet. Read-only first: identify this motherboard's Super I/O and validate the sensors before allowing writes.
 
 ### Phase 4: v0.3, Linux and macOS
 - Linux: hidraw with udev rules, BlueZ, hwmon and i2c-dev, packages.

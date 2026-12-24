@@ -101,13 +101,15 @@ impl Main {
     }
 
     pub fn drag(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.dragging.is_none() && !self.is_moving_device() {
+        if self.dragging.is_none() && !self.is_moving_device() && !self.is_moving_point() {
             return;
         }
         if !event.dragging() {
             self.end_drag(cx); // released outside the window
         } else if let Some(drag) = self.dragging {
             self.slide_to(drag, event.position.x, cx);
+        } else if self.is_moving_point() {
+            self.move_curve_point(event.position, cx);
         } else {
             self.move_device(event.position, cx);
         }
@@ -115,8 +117,10 @@ impl Main {
 
     pub fn end_drag(&mut self, cx: &mut Context<Self>) {
         self.drop_device(cx);
+        self.drop_curve_point(cx);
         match self.dragging.take() {
             Some(Drag::Alert) => self.save_rule(cx),
+            Some(Drag::Fan) => self.save_fan(cx),
             Some(_) => self.save_lighting(cx),
             None => {}
         }
@@ -134,6 +138,7 @@ impl Main {
                 self.change_rule(|rule| rule.percent = percent, cx);
             }
             Drag::Brightness => self.change_lighting(|l| l.brightness = percent, cx),
+            Drag::Fan => self.slide_fan(percent, cx),
             Drag::Speed => self.change_lighting(|l| l.speed = percent, cx),
             // The end of the bar is red again, which would throw the thumb back to the start.
             Drag::Hue => {

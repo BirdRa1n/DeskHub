@@ -30,6 +30,7 @@ assets!(
     "desk",
     "device",
     "display",
+    "fan",
     "gamepad",
     "graphics",
     "headset",

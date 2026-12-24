@@ -2,8 +2,8 @@
 
 use gpui::SharedString;
 use hub_core::{
-    DeviceKind, DeviceState, Direction, Effect, HelperState, LightStatus, Lighting, Lights, Link,
-    Profile, Snapshot, Status, duration,
+    DeviceKind, DeviceState, Direction, Effect, Fan, FanFault, FanMode, FanReport, FanState,
+    HelperState, LightStatus, Lighting, Lights, Link, Profile, Sensor, Snapshot, Status, duration,
 };
 use jiff::{Timestamp, Zoned};
 
@@ -277,6 +277,85 @@ pub fn helper(snapshot: &Snapshot) -> Option<String> {
     })
 }
 
+/// Why there are no fans to show, and what to do. `None` when they can be shown.
+pub fn no_fans(helper: &HelperState) -> Option<(&'static str, String)> {
+    Some(match helper {
+        HelperState::On { .. } => return None,
+        HelperState::Unavailable => {
+            ("Fans cannot be used here", "There is no service for this system yet.".into())
+        }
+        HelperState::Off => (
+            "Fans need a small service",
+            "It runs only while it is used. Windows asks for your permission once.".into(),
+        ),
+        HelperState::Looking => ("Looking for fans", "This takes a few seconds.".into()),
+        HelperState::InUse(program) => (
+            "Another program is in use",
+            format!("{program} is open and may control the same parts. Close it to use this page."),
+        ),
+        HelperState::Outdated => {
+            ("The service must be updated", "It is of another version of this program.".into())
+        }
+        HelperState::Failed(_) => {
+            ("The service does not answer", "The computer runs all fans meanwhile.".into())
+        }
+    })
+}
+
+pub fn fans(report: &FanReport) -> &'static str {
+    let any = |state: fn(&FanState) -> bool| report.fans.iter().any(|f| state(&f.state));
+    if any(|s| *s == FanState::TooHot) {
+        "Too hot: the fans run at full speed."
+    } else if any(|s| matches!(s, FanState::Fault(_))) {
+        "A fan needs attention."
+    } else if any(|s| *s == FanState::Controlled) {
+        "Your choices are in use."
+    } else if any(|s| *s == FanState::Auto) {
+        "The computer runs all fans. Choose one to change it."
+    } else {
+        "The fans of this computer can only be read."
+    }
+}
+
+/// What a fan does and why, and whether that is a problem.
+pub fn fan(fan: &Fan, mode: &FanMode, sensors: &[Sensor]) -> (String, bool) {
+    let text = match (fan.state, mode) {
+        (FanState::ReadOnly, _) => "Can only be read on this computer".into(),
+        (FanState::TooHot, _) => return ("Full speed, because it is too hot".into(), true),
+        (FanState::Fault(fault), _) => {
+            let why = match fault {
+                FanFault::SensorLost => "a temperature cannot be read. It is tried again soon",
+                FanFault::Stopped => "it stopped at that speed. Choose again to retry",
+                FanFault::Changed => "another program changed it. Choose again to retry",
+                FanFault::Refused => "it did not take the speed. Choose again to retry",
+            };
+            return (format!("Back to the computer: {why}"), true);
+        }
+        (FanState::Auto, FanMode::Auto) => "Automatic".into(),
+        (FanState::Auto, _) => "Automatic, your choice follows in a moment".into(),
+        (FanState::Controlled, FanMode::Auto) => "Returning to the computer".into(),
+        (FanState::Controlled, FanMode::Fixed(percent)) => format!("Fixed at {percent}%"),
+        (FanState::Controlled, FanMode::Curve { sensor, .. }) => {
+            let name = sensors.iter().find(|s| s.id == *sensor).map_or("?", |s| &s.name);
+            format!("Curve by {name}")
+        }
+    };
+    (text, false)
+}
+
+/// What the helper does whatever the choice is.
+pub fn fan_limits(fan: &Fan, sensors: &[Sensor]) -> String {
+    let guard = sensors.iter().find(|s| s.id == fan.guard);
+    let mut text = format!("Never slower than {}%.", fan.minimum);
+    if let Some((name, limit)) = guard.and_then(|s| Some((&s.name, s.limit?))) {
+        text += &format!(" Full speed from {limit} °C ({name}).");
+    }
+    if fan.guard == "cpu" {
+        text += " Leave the pump of a water cooler on automatic.";
+    }
+    text
+}
+
 /// "at 12:20" today, "Dec 22, 23:05" before.
 pub fn seen(device: &DeviceState, now: &Zoned) -> Option<String> {
     moment(device.level?.read_at, now)
@@ -376,5 +455,32 @@ mod tests {
         assert_eq!(overview(&snapshot), "All good.");
         snapshot.devices[0].apply(BatteryReading::fresh(Some(9), None), 1);
         assert_eq!(overview(&snapshot), "1 device needs attention.");
+    }
+
+    #[test]
+    fn says_what_a_fan_does_and_what_is_wrong() {
+        let mut fan = Fan {
+            id: "a".into(),
+            name: "A".into(),
+            rpm: Some(900),
+            percent: Some(50),
+            minimum: 30,
+            guard: "cpu".into(),
+            state: FanState::Controlled,
+        };
+        let name = "Processor".into();
+        let sensors = [Sensor { id: "cpu".into(), name, celsius: Some(50), limit: Some(90) }];
+        let curve = FanMode::curve("cpu");
+        assert_eq!(super::fan(&fan, &curve, &sensors), ("Curve by Processor".into(), false));
+        assert!(fan_limits(&fan, &sensors).contains("from 90 °C (Processor)"));
+        for fault in [FanFault::SensorLost, FanFault::Stopped, FanFault::Changed, FanFault::Refused]
+        {
+            fan.state = FanState::Fault(fault);
+            let (text, alert) = super::fan(&fan, &curve, &sensors);
+            assert!(alert && text.starts_with("Back to the computer: "), "{text}");
+        }
+        let report = FanReport { fans: vec![fan], ..Default::default() };
+        assert_eq!(fans(&report), "A fan needs attention.");
+        assert!(no_fans(&HelperState::On { pawnio: true }).is_none());
     }
 }

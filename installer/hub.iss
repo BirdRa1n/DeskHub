@@ -43,8 +43,8 @@ pt.RemoveData=Apagar também suas configurações, perfis e histórico de bateri
 en.StillRunning=%1 could not be closed. Quit it from its tray icon and try again.
 pt.StillRunning=Não foi possível fechar o %1. Saia dele pelo ícone da bandeja e tente de novo.
 
-en.HelperStays=The service for memory and graphics card lights is still installed. To remove it, install {#AppName} again and turn it off in the settings.
-pt.HelperStays=O serviço das luzes de memórias e placas de vídeo continua instalado. Para removê-lo, instale o {#AppName} de novo e desligue-o nas configurações.
+en.HelperStays=The service for the lights and fans inside the computer is still installed. To remove it, install {#AppName} again and turn it off in the settings.
+pt.HelperStays=O serviço das luzes e ventoinhas de dentro do computador continua instalado. Para removê-lo, instale o {#AppName} de novo e desligue-o nas configurações.
 
 [Tasks]
 ; Asked once. Later the user decides in the tray menu, and an update does not change that.
@@ -154,6 +154,7 @@ begin
   DeleteFile(Folder + '\devices.json');
   DeleteFile(Folder + '\desk.json');
   DeleteFile(Folder + '\places.json');
+  DeleteFile(Folder + '\fans.json');
   DeleteFile(Folder + '\joined.json');
   DeleteFile(Folder + '\settings.json');
   DeleteFile(Folder + '\history.txt');
