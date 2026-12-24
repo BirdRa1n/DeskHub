@@ -8,6 +8,8 @@ use hub_core::{
 };
 use jiff::{Timestamp, Zoned};
 
+use crate::guide::Step;
+
 pub const NO_DEVICES: &str =
     "Plug in the receiver, turn on Bluetooth or use the cable. The list updates by itself.";
 
@@ -196,6 +198,33 @@ pub fn advice(device: &DeviceState) -> Option<&'static str> {
         Status::Unsupported => "The device was found, but its battery cannot be read yet.",
         _ => return None,
     })
+}
+
+/// The title of a step of the guide, and what it is about.
+pub fn guide(step: Step) -> (String, &'static str) {
+    match step {
+        Step::Devices => (
+            format!("Welcome to {APP_NAME}"),
+            "The batteries, lights and fans of your devices, in one place.",
+        ),
+        Step::Look => ("Choose a look".into(), "The window changes along with your choice."),
+        Step::Everyday => (
+            "Every day".into(),
+            "What happens on its own. You can change all of this in the settings.",
+        ),
+    }
+}
+
+/// How many devices the guide shows, and what comes next.
+pub fn found(count: usize, scanning: bool) -> (String, &'static str) {
+    match (count, scanning) {
+        (0, true) => ("Looking for devices".into(), NO_DEVICES),
+        (0, false) => ("No devices found yet".into(), NO_DEVICES),
+        (1, _) => ("1 device found".into(), "Others appear by themselves when you connect them."),
+        (n, _) => {
+            (format!("{n} devices found"), "Others appear by themselves when you connect them.")
+        }
+    }
 }
 
 pub fn palette(palette: Palette) -> &'static str {

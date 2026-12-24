@@ -6,7 +6,7 @@ use hub_ipc::Request;
 use jiff::Zoned;
 
 use crate::theme::Theme;
-use crate::widgets::{button, percent, progress, quiet_button, room, settings_row, switch};
+use crate::widgets::{button, percent, progress, quiet_button, room, settings_row};
 use crate::{Main, muted, wording};
 
 impl Main {
@@ -50,32 +50,29 @@ impl Main {
         let bar = div().px(px(edge)).pb(px(16.)).child(bar);
         let state =
             div().child(state).child(room("download", downloading(update).is_some(), bar, theme));
-        const SEARCH: &str = "Search for updates automatically";
-        const INSTALL: &str = "Install updates automatically";
-        let toggle = |id, label, on, change: fn(&mut Settings), cx: &mut Context<Self>| {
-            switch(id, label, on, theme)
-                .on_click(cx.listener(move |this, _, _, cx| this.change_settings(change, cx)))
-        };
-        let search = toggle(
-            "update-search",
-            SEARCH,
-            settings.update_search,
-            |s| s.update_search = !s.update_search,
-            cx,
-        );
-        let hint = "Asks GitHub once a day. Nothing about you or your devices is sent";
-        let search = settings_row(SEARCH, Some(hint.into()), theme).child(search);
+        let search = self.search_row(settings, theme, cx);
         let alone = settings.update_search.then(|| {
-            let alone = toggle(
-                "update-alone",
-                INSTALL,
+            self.setting(
+                "Install updates automatically",
+                Some("While this window is closed".into()),
                 settings.update_install,
                 |s| s.update_install = !s.update_install,
+                theme,
                 cx,
-            );
-            settings_row(INSTALL, Some("While this window is closed".into()), theme).child(alone)
+            )
         });
         [Some(state), notes(update, theme), Some(search), alone].into_iter().flatten().collect()
+    }
+
+    pub fn search_row(&self, settings: Settings, theme: Theme, cx: &mut Context<Self>) -> Div {
+        self.setting(
+            "Search for updates automatically",
+            Some("Asks GitHub once a day. Nothing about you or your devices is sent".into()),
+            settings.update_search,
+            |s| s.update_search = !s.update_search,
+            theme,
+            cx,
+        )
     }
 }
 

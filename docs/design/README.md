@@ -6,6 +6,7 @@ The window should look at home on Windows first. On macOS it uses the same layou
 
 - **Two designs for the window**, chosen in the settings. *Panel* shows every device in one list, with a sidebar. *Stage* shows one device at a time and fills the window. Both show the same data and use the same colors.
 - **Four palettes**, chosen in the settings: Graphite (the default), Cobalt, Plum and Moss. Each has a light and a dark form, and the system decides which one is used.
+- **A guide at the first start**, in the window itself, so it is the same on every system.
 - **A tray panel** that can be turned on in the settings: a click on the icon beside the clock opens a small panel, a double click the window.
 
 | Part | State |
@@ -13,6 +14,7 @@ The window should look at home on Windows first. On macOS it uses the same layou
 | Palettes and their choice | Done |
 | Panel, with the new layout | Done |
 | Stage, and the choice between both | Done |
+| Guide of the first start | Done, seen only on macOS with made-up devices |
 | Tray panel | Done, but its icon is only on Windows, where nobody tried it yet |
 
 Panel and Stage were seen on macOS with made-up devices, in light and dark and in the smallest window. Nobody tried them on Windows or with real devices yet.
@@ -24,6 +26,13 @@ Panel and Stage were seen on macOS with made-up devices, in light and dark and i
 - Stage has a title that fills the width, one subject below it, a column with its numbers and choices, and a row at the bottom to go to the next one. It opens with the device that needs the user most.
 - Where a page is higher than the window, it scrolls. The row at the bottom always stays in view.
 - Stage uses the bold weight of the system's font. It needs no font of its own.
+
+## The first start
+
+- `guide.rs` shows three steps in place of the pages: the devices as they are found, the design and the colors, and what happens on its own. The last one has the start with the system, the tray panel, notifications, updates and the service for the inside of the computer, each only where the system has it.
+- The rows are the same as in the settings and take effect at once. Skipping keeps what is chosen. Escape goes back one step.
+- Only a new user gets it. It comes back at the next start until it was finished or skipped. Who updates from an older version does not see it.
+- The next step comes 48 px from the right, the one before from the left. The title, the marks and the buttons keep their places.
 
 ## Tray panel
 

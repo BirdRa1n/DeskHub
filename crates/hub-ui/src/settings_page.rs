@@ -1,8 +1,8 @@
 //! Choices for the whole program, and the devices it cannot do anything with.
 
 use gpui::{
-    Context, Div, FontWeight, Role, div, linear_color_stop, linear_gradient, prelude::*, px,
-    relative,
+    Context, Div, FontWeight, Role, SharedString, div, linear_color_stop, linear_gradient,
+    prelude::*, px, relative,
 };
 use hub_core::{
     Borrowed, BorrowedState, Design, DeviceKind, DeviceState, HelperState, Palette, Settings,
@@ -134,7 +134,12 @@ impl Main {
         .detach();
     }
 
-    fn helper_row(&self, snapshot: &Snapshot, theme: Theme, cx: &mut Context<Self>) -> Option<Div> {
+    pub fn helper_row(
+        &self,
+        snapshot: &Snapshot,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         const LABEL: &str = "Lights and fans inside the computer";
         let hint = match (self.settings.helper, self.settings.helper_failed) {
             (true, _) => "Waiting for Windows.".into(),
@@ -153,7 +158,7 @@ impl Main {
         Some(row.child(switch))
     }
 
-    fn designs(&self, current: Settings, theme: Theme, cx: &mut Context<Self>) -> Div {
+    pub fn designs(&self, current: Settings, theme: Theme, cx: &mut Context<Self>) -> Div {
         let choices = [Design::Panel, Design::Stage].map(|design| {
             let selected = design == current.design;
             let (name, hint) = wording::design(design);
@@ -214,7 +219,7 @@ impl Main {
         div().flex().gap(px(12.)).px(px(edge)).py(px(14.)).children(choices)
     }
 
-    fn palettes(&self, current: Palette, theme: Theme, cx: &mut Context<Self>) -> Div {
+    pub fn palettes(&self, current: Palette, theme: Theme, cx: &mut Context<Self>) -> Div {
         let choices = Palette::ALL.map(|palette| {
             let selected = palette == current;
             let label = wording::palette(palette);
@@ -259,67 +264,80 @@ impl Main {
             .child(div().flex().flex_none().gap(px(4.)).children(choices))
     }
 
+    /// A choice that is on or off.
+    pub fn setting(
+        &self,
+        label: &'static str,
+        hint: Option<SharedString>,
+        on: bool,
+        change: fn(&mut Settings),
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let switch = switch(label, label, on, theme)
+            .on_click(cx.listener(move |this, _, _, cx| this.change_settings(change, cx)));
+        settings_row(label, hint, theme).child(switch)
+    }
+
+    /// `None` where the start cannot be changed.
+    pub fn startup_row(&self, theme: Theme, cx: &mut Context<Self>) -> Option<Div> {
+        const LABEL: &str = "Start with the system";
+        let on = self.settings.startup?;
+        let start =
+            switch("startup", LABEL, on, theme).on_click(cx.listener(move |this, _, _, cx| {
+                if !this.settings.saving {
+                    this.settings.startup = Some(!on);
+                    this.save(Request::SetStartup { on: !on }, cx);
+                }
+            }));
+        let hint = "Runs in the background, with an icon beside the clock";
+        Some(settings_row(LABEL, Some(hint.into()), theme).child(start))
+    }
+
+    pub fn tray_row(
+        &self,
+        settings: Settings,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let hint = "A click on the icon beside the clock opens a small panel. A double click opens \
+                    this window";
+        let change = |s: &mut Settings| s.tray_panel = !s.tray_panel;
+        HAS_TRAY.then(|| {
+            self.setting("Tray panel", Some(hint.into()), settings.tray_panel, change, theme, cx)
+        })
+    }
+
+    pub fn notify_row(&self, settings: Settings, theme: Theme, cx: &mut Context<Self>) -> Div {
+        let hint = "Each device has its own limit on its page";
+        let change = |s: &mut Settings| s.notify = !s.notify;
+        self.setting("Show notifications", Some(hint.into()), settings.notify, change, theme, cx)
+    }
+
     pub fn settings_page(&self, snapshot: &Snapshot, theme: Theme, cx: &mut Context<Self>) -> Div {
         let settings = snapshot.settings;
-        let toggle = |id, label, on, change: fn(&mut Settings), cx: &mut Context<Self>| {
-            switch(id, label, on, theme)
-                .on_click(cx.listener(move |this, _, _, cx| this.change_settings(change, cx)))
-        };
-        let startup = self.settings.startup.map(|on| {
-            let start = switch("startup", "Start with Windows", on, theme).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    if !this.settings.saving {
-                        this.settings.startup = Some(!on);
-                        this.save(Request::SetStartup { on: !on }, cx);
-                    }
-                },
-            ));
-            let hint = "Runs in the background, with an icon beside the clock";
-            settings_row("Start with Windows", Some(hint.into()), theme).child(start)
-        });
-        let early = format!(
-            "At about {} of use, once the pace of the device is known",
-            hub_core::duration(Settings::EARLY)
-        );
-        let notify = toggle(
-            "notify-all",
-            "Show notifications",
-            settings.notify,
-            |s| {
-                s.notify = !s.notify;
-            },
-            cx,
-        );
-        let tray_panel = toggle(
-            "tray-panel",
-            "Tray panel",
-            settings.tray_panel,
-            |s| s.tray_panel = !s.tray_panel,
-            cx,
-        );
-        let hint = "Each device has its own limit on its page";
-        let mut notifications =
-            vec![settings_row("Show notifications", Some(hint.into()), theme).child(notify)];
+        let mut notifications = vec![self.notify_row(settings, theme, cx)];
         if settings.notify {
-            let charged = toggle(
-                "notify-charged",
+            let early = format!(
+                "At about {} of use, once the pace of the device is known",
+                hub_core::duration(Settings::EARLY)
+            );
+            notifications.push(self.setting(
                 "When a battery is full",
+                None,
                 settings.notify_charged,
                 |s| s.notify_charged = !s.notify_charged,
+                theme,
                 cx,
-            );
-            let early_switch = toggle(
-                "notify-early",
+            ));
+            notifications.push(self.setting(
                 "When little time is left",
+                Some(early.into()),
                 settings.notify_early,
                 |s| s.notify_early = !s.notify_early,
+                theme,
                 cx,
-            );
-            notifications.push(settings_row("When a battery is full", None, theme).child(charged));
-            notifications.push(
-                settings_row("When little time is left", Some(early.into()), theme)
-                    .child(early_switch),
-            );
+            ));
         }
         let unknown = match snapshot.unknown.is_empty() {
             true => vec![settings_row("None", None, theme)],
@@ -350,18 +368,14 @@ impl Main {
         };
         let mut appearance =
             vec![self.designs(settings, theme, cx), self.palettes(settings.palette, theme, cx)];
-        if HAS_TRAY {
-            let hint = "A click on the icon beside the clock opens a small panel. A double click \
-                        opens this window";
-            appearance.push(settings_row("Tray panel", Some(hint.into()), theme).child(tray_panel));
-        }
+        appearance.extend(self.tray_row(settings, theme, cx));
         let about = settings_row(APP_NAME, Some("Free software under the GPL-3.0".into()), theme)
             .child(muted(env!("CARGO_PKG_VERSION"), theme));
         div()
             .flex()
             .flex_col()
             .child(section("Appearance", appearance))
-            .children(startup.map(|row| section("General", vec![row])))
+            .children(self.startup_row(theme, cx).map(|row| section("General", vec![row])))
             // Near the top, as the sidebar leads here when there is a new version.
             .child(section("Updates", self.update_rows(snapshot, theme, cx)))
             .children(

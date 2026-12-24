@@ -75,6 +75,9 @@ pub struct Settings {
     pub design: Design,
     /// A click on the tray icon opens a small panel.
     pub tray_panel: bool,
+    /// The user has seen the guide of the first start, or skipped it. Settings from before there
+    /// was one do not say it, and their user knows the app.
+    pub welcomed: bool,
 }
 
 impl Settings {
@@ -93,6 +96,7 @@ impl Default for Settings {
             palette: Palette::default(),
             design: Design::default(),
             tray_panel: false,
+            welcomed: true,
         }
     }
 }

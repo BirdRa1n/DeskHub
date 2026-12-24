@@ -133,7 +133,7 @@ One thread in the agent (`monitor.rs`) finds devices, reads them and sleeps in b
 The agent writes to `%LOCALAPPDATA%\deskhub` (`~/.local/state` on Linux, `Application Support` on macOS), or to `HUB_DATA_DIR` when set. A `batteryhub` folder from before the name changed is moved at the first start.
 
 - `devices.json`: last level, alert rule, chosen lights and what was learned about the battery of each device.
-- `settings.json`: which notifications are shown, whether updates are searched and installed, the design and the colors of the window, and whether a click on the tray icon opens the small panel. The start with Windows is only in the registry.
+- `settings.json`: which notifications are shown, whether updates are searched and installed, the design and the colors of the window, whether a click on the tray icon opens the small panel, and whether the guide of the first start was seen. An empty folder means a new user, and only then the file is written at once. The start with Windows is only in the registry.
 - `desk.json`: places of the devices, the effect for all of them and the profiles.
 - `fans.json`: the fans that the user controls, with their speed or curve. All others are left to the computer.
 - `update.json`: the last version that was announced and the last one that was tried. `update.log` is from the installer, and `updates/` has the download until the next search.

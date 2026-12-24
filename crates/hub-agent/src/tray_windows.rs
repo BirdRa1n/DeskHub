@@ -217,7 +217,7 @@ unsafe extern "system" fn on_tray_message(
 
 pub fn run() -> Result<()> {
     let open = MenuItem::new("Open", true, None);
-    let startup = CheckMenuItem::new("Start with Windows", true, autostart::is_on(), None);
+    let startup = CheckMenuItem::new("Start with the system", true, autostart::is_on(), None);
     let quit = MenuItem::new("Quit", true, None);
     let menu = Menu::with_items(&[&open, &startup, &PredefinedMenuItem::separator(), &quit])?;
     let tray = TrayIconBuilder::new()

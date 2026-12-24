@@ -7,6 +7,7 @@ mod curve;
 mod desk_page;
 mod device_page;
 mod fans_page;
+mod guide;
 mod lighting_page;
 mod motion;
 mod settings_page;
@@ -38,6 +39,7 @@ use jiff::Zoned;
 use chart::Range;
 use desk_page::DeskEditor;
 use fans_page::FanEditor;
+use guide::Guide;
 use lighting_page::LightEditor;
 use motion::{Arrival, Look, Motion, between, blend, spring};
 use settings_page::SettingsEditor;
@@ -150,6 +152,7 @@ struct Main {
     desk: DeskEditor,
     fans: FanEditor,
     settings: SettingsEditor,
+    guide: Guide,
 }
 
 impl Main {
@@ -197,6 +200,7 @@ impl Main {
             desk: DeskEditor::new(cx),
             fans: FanEditor::default(),
             settings: SettingsEditor::default(),
+            guide: Guide::default(),
         }
     }
 
@@ -869,16 +873,21 @@ fn muted(text: impl Into<SharedString>, theme: Theme) -> Div {
     div().text_color(theme.text_muted).child(text.into())
 }
 
-fn empty(title: &'static str, hint: impl Into<SharedString>, theme: Theme) -> Div {
+/// Stands for devices where there are none.
+fn faint_devices(theme: Theme) -> Div {
     let faint = Theme { device_body: theme.surface, ..theme };
     let art = [(DeviceKind::Mouse, 48.), (DeviceKind::Keyboard, 190.), (DeviceKind::Headset, 84.)];
     let art = art.map(|(kind, width)| drawing_of(kind, width, 90., Vec::new(), faint));
+    div().flex().items_center().gap(px(26.)).opacity(0.75).children(art)
+}
+
+fn empty(title: &'static str, hint: impl Into<SharedString>, theme: Theme) -> Div {
     div()
         .flex()
         .flex_col()
         .items_center()
         .pt(px(96.))
-        .child(div().flex().items_center().gap(px(26.)).opacity(0.75).children(art))
+        .child(faint_devices(theme))
         .child(heading(title).mt(px(30.)))
         .child(muted(hint, theme).max_w(px(400.)).text_center().mt(px(6.)).mb(px(22.)))
 }
@@ -937,6 +946,7 @@ impl Render for Main {
         moves |= self.step_fans(now, still);
         moves |= self.step_desk(now, still);
         moves |= self.step_preview();
+        moves |= self.step_guide(now, still);
         if let Some(lighting) = self.lighting() {
             self.lights.last = lighting;
         }
@@ -963,9 +973,15 @@ impl Render for Main {
         let whole = match (&self.agent, theme.design) {
             // Which design was chosen is not known yet.
             (Agent::Connecting, _) => title_bar(window, theme),
+            (Agent::Connected(snapshot), _) if let Some(step) = self.guide_step() => {
+                self.guide_page(step, snapshot, window, theme, cx)
+            }
             (_, Design::Panel) => self.panel(window, theme, cx),
             (_, Design::Stage) => self.stage(window, theme, cx),
         };
+        // After the guide the window itself comes in.
+        let share = if self.guide_step().is_none() { self.guide_share() } else { 1. };
+        let whole = whole.when(share < 1., |s| s.opacity(share));
         let whole = whole.when(seen < 1., |s| s.opacity(seen).mt(px(10. * (1. - seen))));
         div()
             .id("window")
@@ -976,7 +992,9 @@ impl Render for Main {
             .on_action(cx.listener(|_, _: &FocusNext, window, cx| window.focus_next(cx)))
             .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| window.focus_prev(cx)))
             .on_action(cx.listener(|this, _: &Back, window, cx| {
-                if this.desk.name.is_some() {
+                if this.guide_step().is_some() {
+                    this.turn_guide(-1, cx);
+                } else if this.desk.name.is_some() {
                     this.stop_naming(window, cx);
                 } else {
                     this.show(Page::Dashboard, cx);

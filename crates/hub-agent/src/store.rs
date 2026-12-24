@@ -82,6 +82,8 @@ impl Store {
 
     fn open_in(dir: Option<PathBuf>, now: u64) -> Self {
         let mut store = Self { dir, ..Default::default() };
+        let empty = |dir: &PathBuf| fs::read_dir(dir).is_ok_and(|mut files| files.next().is_none());
+        let first_start = store.dir.as_ref().is_some_and(empty);
         if let Some(dir) = &store.dir {
             (store.devices, store.desk) =
                 (load(&dir.join("devices.json")), load(&dir.join("desk.json")));
@@ -91,6 +93,10 @@ impl Store {
             store.fans = load(&dir.join("fans.json"));
             // The helper would refuse all of them for one that makes no sense.
             store.fans.retain(|_, mode| mode.check().is_ok());
+        }
+        if first_start {
+            // Written at once, as the folder is not empty the next time.
+            store.set_settings(Settings { welcomed: false, ..store.settings });
         }
         for saved in store.devices.values_mut() {
             let old = |d: &DeviceState| d.level.is_none_or(|l| l.read_at + KEEP < now);
@@ -687,6 +693,27 @@ mod tests {
             Settings { palette: Palette::Plum, design: Design::Stage, tray_panel: true, ..old };
         store.set_settings(new);
         assert_eq!(dir.open(NOW).settings(), new);
+    }
+
+    #[test]
+    fn only_a_new_user_gets_the_guide_until_it_was_seen() {
+        let new = TempDir::new("new");
+        assert!(!new.open(NOW).settings().welcomed);
+        // The window was closed before the end of the guide.
+        feed(&mut new.open(NOW), 50, false, NOW);
+        let mut store = new.open(NOW);
+        assert!(!store.settings().welcomed);
+        store.set_settings(Settings { welcomed: true, ..store.settings() });
+        assert!(new.open(NOW).settings().welcomed);
+
+        // Settings are only written when the user changes one.
+        let old = TempDir::new("old");
+        fs::write(old.0.join("devices.json"), "{}").unwrap();
+        assert!(old.open(NOW).settings().welcomed);
+        fs::write(old.0.join("settings.json"), r#"{"notify":false}"#).unwrap();
+        assert!(old.open(NOW).settings().welcomed);
+        // Nothing can be kept, so the guide would come back at every start.
+        assert!(Store::open_in(None, NOW).settings().welcomed);
     }
 
     #[test]
