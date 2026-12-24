@@ -7,7 +7,9 @@
 
 A peripheral hub written in Rust: battery levels, RGB and fans. The resident process is separate from the window, so it stays light in the background.
 
-**Status:** phase 3, fans. There is no usable release yet. The window shows the battery and controls the lights of the devices listed in [`docs/protocols`](docs/protocols/README.md). It reads temperatures and fans on Windows; which fans it can control is in [`fans.md`](docs/protocols/fans.md). See the [architecture and roadmap](docs/architecture.md).
+**Download:** the first beta for Windows 10 and 11 is on the [releases page](https://github.com/BirdRa1n/DeskHub/releases). It has no Windows code signature yet, so SmartScreen can warn about it.
+
+**Status:** phase 3, fans. The window shows the battery and controls the lights of the devices listed in [`docs/protocols`](docs/protocols/README.md). It reads temperatures and fans on Windows; which fans it can control is in [`fans.md`](docs/protocols/fans.md). See the [architecture and roadmap](docs/architecture.md).
 
 **Documentation:** [birdra1n.github.io/DeskHub](https://birdra1n.github.io/DeskHub/) is for users and contributors, with a [list of devices](https://birdra1n.github.io/DeskHub/devices.html) to search. Its source is the folder [`docs`](docs), which also opens without a network.
 

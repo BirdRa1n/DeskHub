@@ -13,6 +13,8 @@
 
 4. `release.yml` builds the installer, signs it and publishes the release. Installed copies find it within about a day.
 
+While the app is in beta, only the title of the release says so. Do not mark one as a pre-release: GitHub leaves those out of the latest release, where installed copies look.
+
 The workflow stops before publishing when the version in `Cargo.toml` differs from the tag, when the changelog has no section for it, or when the app does not know the key.
 
 **A bad release:** publish a newer version with the fix. Deleting the release only stops new downloads, because nothing goes back to an older version.
@@ -59,7 +61,7 @@ Installed copies trust only the keys that they were built with, so the new key n
 
 ## Try an update locally
 
-Addresses and keys can only be changed while compiling, never on an installed copy. Use a test key and another `AppId`, so your own installation is not touched:
+Addresses and keys can only be changed while compiling, never on an installed copy. Use a test key and other values for `Id` and `DataName` of `installer/hub.iss` (`/DId=... /DDataName=...`), so your own installation, data and helper are not touched:
 
 1. Make a test pair as above, outside the repository.
 2. Build with `HUB_UPDATE_KEY` set to the text of the public key and `HUB_UPDATE_URL` to `http://127.0.0.1:<port>`, once for each of the two versions.

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Install | DeskHub</title>
-<meta name="description" content="What DeskHub needs, how to build the installer, the first start, and how to remove it.">
+<meta name="description" content="What DeskHub needs, how to install or build it, the first start, and how to remove it.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../assets/palettes.css">
@@ -19,14 +19,14 @@
 <header class="head stage">
 <div>
 <h1>Install</h1>
-<p>There is no published version yet, so for now you build it. That takes one command and some minutes.</p>
+<p>Get the installer, choose a folder, and DeskHub is ready in seconds.</p>
 </div>
 <div class="head-art" data-art="lighting"></div>
 </header>
 <div class="sheet">
 <article class="text" id="text">
 <div class="note warn" data-icon="warning">
-<p><strong>No release is published yet.</strong> When there is one, its installer will be on the <a href="https://github.com/BirdRa1n/DeskHub/releases">releases page</a>, and installed copies will update themselves.</p>
+<p><strong>DeskHub is in beta.</strong> The installer is the file that ends in <code>-setup.exe</code> on the <a href="https://github.com/BirdRa1n/DeskHub/releases">releases page</a>. It has no Windows code signature yet, so SmartScreen can warn about it. Installed copies update themselves.</p>
 </div>
 
 <h2 id="need">What you need</h2>
@@ -40,7 +40,8 @@
 </table></div>
 <p>DeskHub itself never needs administrator rights. Only the optional <a href="#helper">helper</a> does, and Windows asks you for it.</p>
 
-<h2 id="build">Build the Windows installer</h2>
+<h2 id="build">Build the installer yourself</h2>
+<p>You do not need this to use DeskHub.</p>
 <ol class="steps">
 <li><p><strong>Install the tools.</strong> You need <a href="https://rustup.rs">Rust</a> 1.92 or newer, the MSVC build tools for C++ with the Windows SDK, and <a href="https://jrsoftware.org/isinfo.php">Inno Setup 6</a>.</p></li>
 <li><p><strong>Get the source.</strong></p>
@@ -49,17 +50,15 @@
 <pre>powershell -ExecutionPolicy Bypass -File scripts\installer.ps1</pre></li>
 <li><p><strong>Start it.</strong> It is in <code>target\installer</code>, and its name ends in <code>-setup.exe</code>.</p></li>
 </ol>
-<div class="note" data-icon="warning">
-<p>The installer has no Windows code signature. SmartScreen can warn about a copy that came through a browser.</p>
-</div>
 <p>To run DeskHub without installing it, see <a href="../contribute/build.html">Build and test</a>.</p>
 
 <h2 id="installer">What the installer does</h2>
 <ul>
-<li>It installs for your user only, in <code>%LOCALAPPDATA%\Programs\DeskHub</code>.</li>
+<li>It installs for your user only, in <code>%LOCALAPPDATA%\Programs\DeskHub</code>. You can choose another folder that is empty or new and that you can write to.</li>
 <li>It asks whether DeskHub starts with Windows. You can change that later in the settings or in the menu of the tray icon. An update does not change your choice.</li>
 <li>It can make an icon on the desktop. That is off by default.</li>
-<li>It speaks English and Brazilian Portuguese. The app itself is in English.</li>
+<li>It speaks English, Brazilian Portuguese, Spanish and German. It begins in the language of Windows, and you can change it in the window. The app follows Windows until you choose a language in its settings.</li>
+<li>The keyboard in the window shows the progress. It stands still if you turned off animations in Windows.</li>
 </ul>
 
 <h2 id="first-start">The first start</h2>

@@ -44,12 +44,15 @@ try {
     $noticesFile = Join-Path $out 'THIRD-PARTY.txt'
     [IO.File]::WriteAllText($noticesFile, (($notices -join "`n").Replace("`n", "`r`n")))
 
+    $art = Join-Path $out 'art'
+    & "$PSScriptRoot\installer-art.ps1" -Out $art
+
     # The name lives only in branding.rs.
     $branding = Get-Content crates\hub-core\src\branding.rs -Raw
     $constant = { param($name) [regex]::Match($branding, "$name`: &str = `"([^`"]+)`"").Groups[1].Value }
     $version = ($metadata.packages | Where-Object name -eq 'hub-agent').version
     & $iscc /Qp "/O$out" "/DAppName=$(& $constant 'APP_NAME')" "/DDataName=$(& $constant 'APP_ID')" `
-        "/DAppVersion=$version" "/DSource=$root\target\release" "/DNotices=$noticesFile" installer\hub.iss
+        "/DAppVersion=$version" "/DSource=$root\target\release" "/DNotices=$noticesFile" "/DArt=$art" installer\hub.iss
     if ($LASTEXITCODE) { throw 'Inno Setup failed' }
     Get-ChildItem $out -Filter '*-setup.exe' | ForEach-Object {
         '{0}  {1:N1} MB  SHA-256 {2}' -f $_.FullName, ($_.Length / 1MB), (Get-FileHash $_.FullName).Hash

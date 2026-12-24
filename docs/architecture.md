@@ -165,7 +165,10 @@ Low battery alerts use the tray icon, so they need no registration in the system
 
 ### Windows installation
 
-- Inno Setup, for the current user only: no administrator, in `%LOCALAPPDATA%\Programs`.
+- Inno Setup, for the current user only: no administrator, in `%LOCALAPPDATA%\Programs` or a folder that the user chooses. That one must be empty or new, because an update waits until every file in it is free.
+- `installer/window.iss` draws the window of the installer and of the uninstaller over the one of Inno Setup. `scripts/installer-art.ps1` makes its pictures while building, from the drawing of the keyboard in the app. An update runs silently and shows none of it.
+- The uninstaller asks in that window only with `/ASK=1`, which the entry in the installed apps has. Started without it, or silently, it is the one of Inno Setup.
+- The language can change while the window is open, so each text has one name per language. What Inno Setup itself says, for rare errors and in the dialog for the folder, stays in the language of the start.
 - The shortcut starts `hub-agent`, which opens the window. With an agent already running, it brings that window to the front.
 - Starting with Windows is the user's `Run` registry key, with `--background`. The installer offers it once; later the tray menu changes it, and updates keep that choice.
 - An update asks the agent to end through `hub-agent --quit`, which waits until its files are free. A silent update starts it again in the background.

@@ -66,7 +66,7 @@ jobs:
           name: release
       # Stays a draft until every file is there, so no copy finds half a release.
       - run: >-
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "DeskHub ${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "DeskHub ${GITHUB_REF_NAME#v} beta"
           --notes-file notes.md DeskHub-*-setup.exe update.signed
         env:
           GH_TOKEN: ${{ github.token }}
