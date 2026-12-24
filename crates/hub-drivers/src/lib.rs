@@ -6,6 +6,7 @@ mod boards;
 mod borrowed;
 pub mod catalog;
 mod corsair;
+mod dareu;
 mod dualshock4;
 mod hyperx;
 mod light;
@@ -97,6 +98,7 @@ static DRIVERS: &[&dyn Driver] = &[
     &steelseries::SteelSeries,
     &corsair::Corsair,
     &hyperx::HyperX,
+    &dareu::Dareu,
     #[cfg(windows)]
     &xbox::Xbox,
     &via::Via,

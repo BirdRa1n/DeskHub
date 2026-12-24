@@ -37,6 +37,7 @@ static DRIVERS: &[&dyn LightDriver] = &[
     &crate::rongyuan_lights::Rongyuan,
     &crate::dualshock4::LightBar,
     &crate::via::Via,
+    &crate::dareu::Dareu,
 ];
 
 /// Whether the drivers here are the ones for this product. Some only know its lights after they
