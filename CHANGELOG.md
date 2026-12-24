@@ -26,6 +26,7 @@ Good to know
 
 Thank you
 
+- @BirdRa1n, who created DeskHub and maintains it.
 - @EduPDX, for the battery and lights of the DAREU EM901X, for repairing the build of the window on Windows, and for tests with an ASUS motherboard and Asgard memory.
 - krisgfx9, for Wireless-Device-Battery-Monitor. Most battery drivers come from it.
 - Adam Honse (CalcProgrammer1) and the contributors of OpenRGB, for the light controllers.
