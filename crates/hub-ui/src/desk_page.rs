@@ -1,11 +1,14 @@
 //! The desk: where the devices are, one effect for all of them, and saved light choices.
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Instant;
 
 use gpui::{
-    Bounds, Context, Div, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point,
-    Role, SharedString, Stateful, Window, div, point, prelude::*, px, relative,
+    AnyElement, Bounds, BoxShadow, Context, Div, FocusHandle, FontWeight, KeyDownEvent,
+    MouseButton, MouseDownEvent, Pixels, Point, Role, SharedString, Stateful, Window, div, point,
+    prelude::*, px, relative,
 };
 use hub_core::{
     Desk, DeviceState, Direction, Effect, LightStatus, Lighting, Place, Profile, Snapshot,
@@ -13,25 +16,45 @@ use hub_core::{
 };
 use hub_ipc::{Request, Response};
 
+use crate::lighting_page::{effect_index, line, solid};
+use crate::motion::Seat;
+use crate::stage::{EDGE, GAP, Scene, cell, grid, halves};
 use crate::text_field::{self, TextField};
 use crate::theme::Theme;
 use crate::widgets::{
-    art, button, card, control, measure, notice, option, quiet_button, settings_row, switch,
+    Notice, art, button, card, control, group, icon, measure, notices, option, quiet_button, room,
+    segments, settings_row, small, switch, touch,
 };
-use crate::{Agent, Main, empty, heading, muted, wording};
+use crate::{Agent, Main, Page, empty, muted, wording};
 
+const HINT: &str =
+    "Place the devices as they sit on your desk. One effect can cross them in that order.";
 /// One press of an arrow key.
 const STEP: i32 = 10;
+/// How far a device can be pulled over the edge of the desk, in the units of the desk.
+const GIVE: f32 = 40.;
+/// How much larger a device is while it is held.
+const GROWS: f32 = 0.06;
 
 struct Moving {
     id: String,
     /// From the corner of the device to the mouse, on the desk.
     grab: Point<f32>,
+    /// Where it is drawn. Its place in the snapshot is always on the desk.
+    at: (f32, f32),
+}
+
+/// The edge of the desk holds back what is pulled over it.
+fn pulled(wanted: f32, last: f32) -> f32 {
+    let on_desk = wanted.clamp(0., last);
+    let over = wanted - on_desk;
+    on_desk + GIVE * over / (GIVE + over.abs())
 }
 
 pub struct DeskEditor {
     moving: Option<Moving>,
     canvas: Rc<Cell<Bounds<Pixels>>>,
+    seats: HashMap<String, Seat>,
     placing: bool,
     /// Moved again while its place was being saved.
     place_again: Option<String>,
@@ -48,6 +71,7 @@ impl DeskEditor {
         Self {
             moving: None,
             canvas: Rc::default(),
+            seats: HashMap::new(),
             placing: false,
             place_again: None,
             name: None,
@@ -125,14 +149,43 @@ impl Main {
 
     pub fn move_device(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let mouse = self.desk.on_desk(position);
-        let Some(Moving { id, grab }) = &self.desk.moving else { return };
+        let Some(Moving { id, grab, .. }) = &self.desk.moving else { return };
         let (id, x, y) = (id.clone(), mouse.x - grab.x, mouse.y - grab.y);
+        let Some((device, _)) = self.place(&id) else { return };
+        let (width, height) = Desk::size(device.kind);
+        let last = |whole: u16, part: u16| f32::from(whole - part);
+        let at = (pulled(x, last(Desk::WIDTH, width)), pulled(y, last(Desk::HEIGHT, height)));
+        if let Some(moving) = &mut self.desk.moving {
+            moving.at = at;
+        }
         self.put(&id, x, y, cx);
+    }
+
+    /// Whether a device still settles.
+    pub fn step_desk(&mut self, now: Instant, still: bool) -> bool {
+        if self.page != Page::Desk {
+            self.desk.seats.clear();
+            return false;
+        }
+        let Some(snapshot) = self.snapshot() else { return false };
+        let devices = snapshot.desk.arrange(&snapshot.devices);
+        let places: Vec<_> = devices.into_iter().map(|(d, place)| (d.id.clone(), place)).collect();
+        let mut before = std::mem::take(&mut self.desk.seats);
+        let mut moves = false;
+        for (id, place) in places {
+            let held = self.desk.moving.as_ref().filter(|moving| moving.id == id);
+            let at = held.map_or((place.x.into(), place.y.into()), |moving| moving.at);
+            let mut seat = before.remove(&id).unwrap_or_else(|| Seat::new(at.0, at.1));
+            moves |= seat.step(at, held.is_some(), now, still);
+            self.desk.seats.insert(id, seat);
+        }
+        moves
     }
 
     pub fn drop_device(&mut self, cx: &mut Context<Self>) {
         if let Some(moving) = self.desk.moving.take() {
             self.save_place(moving.id, cx);
+            cx.notify();
         }
     }
 
@@ -189,24 +242,54 @@ impl Main {
             let hint = "Devices whose lights this app can control appear here.";
             return empty("No lights to place", hint, theme);
         }
-        let trouble = devices.iter().find_map(|(device, _)| {
+        let trouble = Self::desk_trouble(&devices, cx);
+        let toggle = self.shared_row(&devices, theme, cx).into_any_element();
+        let choices = self.shared_settings(self.lights.last, &devices, theme, cx);
+        div()
+            .flex()
+            .flex_col()
+            .child(muted(HINT, theme).mb(px(12.)))
+            .child(notices("trouble", trouble, theme).below(14.))
+            .child(self.canvas(&desk, snapshot, &devices, theme.unlit(), cx))
+            .child(card(theme).mt(px(12.)).child(toggle).child(room(
+                "shared-settings",
+                shared.is_some(),
+                choices,
+                theme,
+            )))
+            .child(notices("error", self.desk_error(), theme).above(12.))
+            .child(group(self.profiles(&desk, snapshot, theme, cx), theme).mt(px(12.)))
+    }
+
+    fn desk_error(&self) -> Option<Notice> {
+        let advice = self.desk.error.clone()?;
+        let title = "That did not work".into();
+        Some(Notice { glyph: "warning.svg", title, advice, alert: true, act: None })
+    }
+
+    /// The first device whose lights cannot be used, and what to do.
+    fn desk_trouble(devices: &[(&DeviceState, Place)], cx: &mut Context<Self>) -> Option<Notice> {
+        devices.iter().find_map(|(device, _)| {
             let lights = device.lights.as_ref()?;
             let failed = matches!(lights.status, LightStatus::InUse(_) | LightStatus::Failed(_));
             let (title, advice) = wording::lighting_advice(device, lights).filter(|_| failed)?;
-            Some(
-                notice(
-                    "lighting.svg",
-                    device.name.clone(),
-                    format!("{title}. {advice}"),
-                    false,
-                    theme,
-                )
-                .child(
-                    button("retry", "Try again", theme)
-                        .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx))),
-                ),
-            )
-        });
+            Some(Notice {
+                glyph: "warning.svg",
+                title: device.name.clone().into(),
+                advice: format!("{title}. {advice}").into(),
+                alert: true,
+                act: Some(Self::retry(cx)),
+            })
+        })
+    }
+
+    fn shared_row(
+        &self,
+        devices: &[(&DeviceState, Place)],
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let shared = self.lighting();
         let hint = if shared.is_some() {
             "Turn it off to give each device its own lights back."
         } else {
@@ -218,24 +301,153 @@ impl Main {
                 let own = first.filter(|l| l.effect != Effect::Battery).unwrap_or_default();
                 this.set_lighting(shared.is_none().then_some(own), cx);
             }));
-        div()
+        settings_row("One effect for all devices", Some(hint.into()), theme).child(toggle)
+    }
+
+    /// The desk in the Stage, or `None` when there is nothing to place.
+    pub fn desk_scene(
+        &self,
+        snapshot: &Snapshot,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<Scene> {
+        let desk = Desk { shared: self.lighting(), ..snapshot.desk.clone() };
+        let devices = desk.arrange(&snapshot.devices);
+        if devices.is_empty() {
+            return None;
+        }
+        let lighting = self.lights.last;
+        let supported = Supported::software().iter().copied().find(|s| s.effect == lighting.effect);
+        let hint = wording::shared_effect(lighting, devices.iter().map(|(device, _)| *device));
+        let available = |effect| effect != Effect::Battery;
+        let effects = self.effect_choices(Some(lighting), available, theme, cx);
+        let at = Direction::ALL.iter().position(|d| *d == lighting.direction);
+        let directions = self.directions(lighting, theme, cx).map(|d| d.px_0());
+        let directions = grid(4, "direction", at, directions, theme);
+        let settings = div()
             .flex()
             .flex_col()
-            .child(heading("Desk"))
-            .child(
-                muted(
-                    "Place the devices as they sit on your desk. One effect can cross them in that order.",
-                    theme,
+            .gap(px(GAP))
+            .child(grid(3, "effects", effect_index(lighting.effect), effects, theme))
+            .child(small(hint, theme))
+            .child(self.light_column(lighting, supported, theme, cx))
+            .child(room("directions", lighting.effect.is_directed(), directions, theme).gap(GAP));
+        let column = div()
+            .child(notices("trouble", Self::desk_trouble(&devices, cx), theme).gap(GAP))
+            .child(notices("error", self.desk_error(), theme).gap(GAP))
+            .child(self.shared_row(&devices, theme, cx).min_h_0().py(px(0.)))
+            .child(room("shared-settings", desk.shared.is_some(), settings, theme).gap(GAP));
+        let left = div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(self.canvas(&desk, snapshot, &devices, theme.unlit(), cx))
+            .child(small(HINT, theme));
+        Some(Scene {
+            title: "Desk".into(),
+            beside: None,
+            body: halves(left, 480., column),
+            film: Some(self.profile_film(&desk, snapshot, theme, cx)),
+        })
+    }
+
+    fn profile_film(
+        &self,
+        desk: &Desk,
+        snapshot: &Snapshot,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        if let Some(field) = &self.desk.name {
+            return div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(10.))
+                .h(px(114.))
+                .px(px(EDGE))
+                .children(self.naming(field, theme, cx));
+        }
+        let mut cells = Vec::new();
+        for profile in &desk.profiles {
+            let used = desk.uses(profile, &snapshot.devices);
+            let name = profile.name.clone();
+            let label = format!("Use {name}. {}", wording::profile(profile));
+            let ink = if used { theme.on_accent } else { theme.text };
+            let first = profile.shared.or_else(|| profile.own.values().next().copied());
+            let color = first.map_or(theme.fill, |l| solid(l.color));
+            // Beside each other and not one in the other, for screen readers.
+            let delete = self.delete_button(&name, theme, cx);
+            // The question about deleting needs the room of the color.
+            let asked = self.desk.deleting.as_deref() == Some(name.as_str());
+            let dot = div().size(px(24.)).rounded(px(12.)).border_2().border_color(ink).bg(color);
+            let choose = cell(format!("apply-{name}"), label, used, theme)
+                .gap(px(4.))
+                .child(dot.when(asked, |s| s.invisible()))
+                .child(div().max_w_full().truncate().child(name.clone()))
+                .child(
+                    div()
+                        .max_w_full()
+                        .truncate()
+                        .font_weight(FontWeight::NORMAL)
+                        .child(wording::profile(profile)),
                 )
-                .mb(px(12.)),
-            )
-            .children(trouble)
-            .child(self.canvas(&desk, snapshot, &devices, theme, cx))
-            .child(
-                settings_row("One effect for all devices", Some(hint.into()), theme).child(toggle),
-            )
-            .children(shared.map(|l| self.shared_settings(l, &devices, theme, cx)))
-            .child(self.profiles(&desk, snapshot, theme, cx))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !used {
+                        this.ask(Request::ApplyProfile { name: name.clone() }, cx);
+                    }
+                }));
+            let both = div()
+                .relative()
+                .flex()
+                .flex_1()
+                .min_w(px(136.))
+                .max_w(px(210.))
+                .child(choose)
+                .child(div().absolute().top(px(6.)).right(px(6.)).occlude().child(delete));
+            cells.push(both.into_any_element());
+        }
+        let keep = cell("keep".into(), "Save current lights".into(), false, theme)
+            .child(icon("plus.svg", 24., theme.text))
+            .child("Save current lights")
+            .on_click(cx.listener(|this, _, window, cx| this.start_naming(window, cx)));
+        cells.push(keep.into_any_element());
+        self.film(cells, None, None, theme)
+    }
+
+    /// Asks once more before it deletes.
+    fn delete_button(&self, name: &str, theme: Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let sure = self.desk.deleting.as_deref() == Some(name);
+        let label = format!("Delete {name}{}", if sure { " for good" } else { "" });
+        let name = name.to_owned();
+        control(format!("delete-{name}"), label.into(), theme)
+            .flex()
+            .items_center()
+            .h(px(24.))
+            .px(px(if sure { 8. } else { 3. }))
+            .rounded(px(12.))
+            .border_color(gpui::transparent_black())
+            .bg(theme.fill)
+            .text_color(theme.text)
+            .text_size(px(12.))
+            .child(touch(true, 12., theme))
+            .child(if sure {
+                "Delete for good".into_any_element()
+            } else {
+                icon("window-close.svg", 16., theme.text).into_any_element()
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.delete_profile(&name, sure, cx);
+            }))
+    }
+
+    fn delete_profile(&mut self, name: &str, sure: bool, cx: &mut Context<Self>) {
+        if sure {
+            self.ask(Request::DeleteProfile { name: name.into() }, cx);
+        } else {
+            self.desk.deleting = Some(name.into());
+            cx.notify();
+        }
     }
 
     fn canvas(
@@ -246,9 +458,9 @@ impl Main {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Div {
-        let of = |value: u16, whole: u16| relative(f32::from(value) / f32::from(whole));
+        let of = |value: f32, whole: u16| relative(value / f32::from(whole));
         let mut moves = false;
-        let drawn: Vec<_> = devices
+        let mut drawn: Vec<_> = devices
             .iter()
             .map(|(device, place)| {
                 let lights = device.lights.as_ref();
@@ -259,14 +471,23 @@ impl Main {
                 moves |= lighting.is_some_and(|l| l.effect.is_animated());
                 let path = desk.path(&device.id, &snapshot.devices);
                 let (width, height) = Desk::size(device.kind);
-                self.desk_device(device, *place, theme, cx)
-                    .left(of(place.x, Desk::WIDTH))
-                    .top(of(place.y, Desk::HEIGHT))
-                    .w(of(width, Desk::WIDTH))
-                    .h(of(height, Desk::HEIGHT))
-                    .children(self.led_dots(device, lighting, path, theme))
+                let (width, height) = (f32::from(width), f32::from(height));
+                let seat = self.desk.seats.get(&device.id);
+                let (x, y) = seat.map_or((place.x.into(), place.y.into()), Seat::at);
+                let lift = seat.map_or(0., Seat::lift);
+                let grows = GROWS * lift;
+                let drawn = self
+                    .desk_device(device, (x, y), lift, theme, cx)
+                    .left(of(x - width * grows / 2., Desk::WIDTH))
+                    .top(of(y - height * grows / 2., Desk::HEIGHT))
+                    .w(of(width * (1. + grows), Desk::WIDTH))
+                    .h(of(height * (1. + grows), Desk::HEIGHT))
+                    .children(self.led_dots(device, lighting, path, theme));
+                (lift > 0., drawn)
             })
             .collect();
+        // What is in the hand is above the others.
+        drawn.sort_by_key(|(lifted, _)| *lifted);
         card(theme)
             .relative()
             .flex_none()
@@ -277,7 +498,7 @@ impl Main {
                     .w_full()
                     .aspect_ratio(f32::from(Desk::WIDTH) / f32::from(Desk::HEIGHT))
                     .child(measure(self.desk.canvas.clone()))
-                    .children(drawn),
+                    .children(drawn.into_iter().map(|(_, device)| device)),
             )
             .when(moves, |s| {
                 s.child(
@@ -289,18 +510,26 @@ impl Main {
     fn desk_device(
         &self,
         device: &DeviceState,
-        place: Place,
+        at: (f32, f32),
+        lift: f32,
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let (id, grabbed) = (device.id.clone(), device.id.clone());
         let label = format!("{}. Arrow keys move it.", device.name);
-        let held = self.desk.moving.as_ref().is_some_and(|m| m.id == device.id);
+        let shadow = BoxShadow {
+            color: gpui::black().opacity(0.5 * lift),
+            offset: point(px(0.), px(8. * lift)),
+            blur_radius: px(20. * lift),
+            spread_radius: px(0.),
+            inset: false,
+        };
         control(format!("desk-{id}"), label.into(), theme)
             .absolute()
             .bg(theme.surface)
-            .rounded(px(6.))
-            .border_color(if held { theme.accent } else { gpui::transparent_black() })
+            .rounded(px(8.))
+            .border_color(theme.accent.opacity(lift))
+            .when(lift > 0., |s| s.shadow(vec![shadow]))
             .cursor_grab()
             .children(art(device.kind, theme))
             .child(
@@ -313,6 +542,7 @@ impl Main {
                     .text_center()
                     .text_size(px(13.))
                     .line_height(px(18.))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.text_muted)
                     .child(device.name.clone()),
             )
@@ -320,8 +550,8 @@ impl Main {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                     let mouse = this.desk.on_desk(event.position);
-                    let grab = point(mouse.x - f32::from(place.x), mouse.y - f32::from(place.y));
-                    this.desk.moving = Some(Moving { id: grabbed.clone(), grab });
+                    let grab = point(mouse.x - at.0, mouse.y - at.1);
+                    this.desk.moving = Some(Moving { id: grabbed.clone(), grab, at });
                     cx.notify();
                 }),
             )
@@ -337,27 +567,39 @@ impl Main {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Div {
-        let effects = Supported::software();
-        let supported = effects.iter().copied().find(|s| s.effect == lighting.effect);
+        let supported = Supported::software().iter().copied().find(|s| s.effect == lighting.effect);
         let hint = wording::shared_effect(lighting, devices.iter().map(|(device, _)| *device));
         // The battery level is something of a single device.
         let available = |effect| effect != Effect::Battery;
+        let effects = self.effects(hint, Some(lighting), available, None, theme, cx);
+        let hint = "Devices that run their own effects may ignore it.";
+        let choices = self.directions(lighting, theme, cx);
+        let at = Direction::ALL.iter().position(|d| *d == lighting.direction);
+        let direction = settings_row("Direction", Some(hint.into()), theme).child(segments(
+            "direction",
+            at,
+            choices,
+            theme,
+        ));
         div()
-            .child(self.effect_card(hint, Some(lighting), available, None, theme, cx))
-            .children(supported.map(|s| self.light_settings(lighting, s, theme, cx)))
-            .when(lighting.effect.is_directed(), |s| {
-                let hint = "Devices that run their own effects may ignore it.";
-                let choices = Direction::ALL.map(|direction| {
-                    option(wording::direction(direction), direction == lighting.direction, theme)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.choose(|l| l.direction = direction, cx);
-                        }))
-                });
-                s.child(
-                    settings_row("Direction", Some(hint.into()), theme)
-                        .child(div().flex().flex_none().gap(px(4.)).children(choices)),
-                )
-            })
+            .child(effects.border_t_1().border_color(theme.border))
+            .children(self.light_settings(lighting, supported, theme, cx))
+            .child(line("directions", lighting.effect.is_directed(), direction, theme))
+    }
+
+    fn directions(
+        &self,
+        lighting: Lighting,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> [Stateful<Div>; 4] {
+        Direction::ALL.map(|direction| {
+            option(wording::direction(direction), direction == lighting.direction, theme).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.choose(|l| l.direction = direction, cx);
+                }),
+            )
+        })
     }
 
     fn profiles(
@@ -366,48 +608,45 @@ impl Main {
         snapshot: &Snapshot,
         theme: Theme,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Vec<AnyElement> {
         let new = settings_row(
             "Profiles",
             Some("Keep the lights of all devices and bring them back later.".into()),
             theme,
         );
         let new = match &self.desk.name {
-            None => new.child(quiet_button("keep", "Save current lights", theme).on_click(
-                cx.listener(|this, _, window, cx| {
-                    this.desk.reset();
-                    this.desk.name = Some(TextField::default());
-                    window.focus(&this.desk.name_focus, cx);
-                    cx.notify();
-                }),
-            )),
-            Some(field) => new
-                .child(self.name_field(field, theme, cx))
-                .child(
-                    button("save", "Save", theme)
-                        .when(field.text.trim().is_empty(), |s| s.opacity(0.4))
-                        .on_click(cx.listener(|this, _, _, cx| this.save_profile(cx))),
-                )
-                .child(
-                    quiet_button("cancel", "Cancel", theme)
-                        .on_click(cx.listener(|this, _, window, cx| this.stop_naming(window, cx))),
-                ),
+            None => new.child(
+                quiet_button("keep", "Save current lights", theme)
+                    .on_click(cx.listener(|this, _, window, cx| this.start_naming(window, cx))),
+            ),
+            Some(field) => new.children(self.naming(field, theme, cx)),
         };
-        let rows: Vec<_> = desk
+        let rows = desk
             .profiles
             .iter()
-            .map(|p| self.profile_row(p, desk.uses(p, &snapshot.devices), theme, cx))
-            .collect();
-        div()
-            .mt(px(12.))
-            .children(
-                self.desk
-                    .error
-                    .clone()
-                    .map(|error| notice("warning.svg", "That did not work", error, true, theme)),
-            )
-            .child(new)
-            .children(rows)
+            .map(|p| self.profile_row(p, desk.uses(p, &snapshot.devices), theme, cx));
+        std::iter::once(new).chain(rows).map(IntoElement::into_any_element).collect()
+    }
+
+    fn start_naming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.desk.reset();
+        self.desk.name = Some(TextField::default());
+        window.focus(&self.desk.name_focus, cx);
+        cx.notify();
+    }
+
+    /// The name of a new profile, and what to do with it.
+    fn naming(&self, field: &TextField, theme: Theme, cx: &mut Context<Self>) -> [AnyElement; 3] {
+        [
+            self.name_field(field, theme, cx).into_any_element(),
+            button("save", "Save", theme)
+                .when(field.text.trim().is_empty(), |s| s.opacity(0.4))
+                .on_click(cx.listener(|this, _, _, cx| this.save_profile(cx)))
+                .into_any_element(),
+            quiet_button("cancel", "Cancel", theme)
+                .on_click(cx.listener(|this, _, window, cx| this.stop_naming(window, cx)))
+                .into_any_element(),
+        ]
     }
 
     fn profile_row(
@@ -438,14 +677,9 @@ impl Main {
                     theme,
                 )
                 .aria_label(format!("Delete {name}{}", if sure { " for good" } else { "" }))
-                .when(sure, |s| s.border_color(theme.warning).text_color(theme.warning))
+                .when(sure, |s| s.text_color(theme.warning))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if sure {
-                        this.ask(Request::DeleteProfile { name: delete.clone() }, cx);
-                    } else {
-                        this.desk.deleting = Some(delete.clone());
-                        cx.notify();
-                    }
+                    this.delete_profile(&delete, sure, cx);
                 })),
             )
     }
@@ -472,10 +706,10 @@ impl Main {
             .flex_none()
             .items_center()
             .w(px(220.))
-            .h(px(34.))
+            .h(px(30.))
             .px(px(10.))
             .overflow_hidden()
-            .rounded(px(5.))
+            .rounded(px(8.))
             .border_color(theme.text_muted)
             .bg(theme.surface)
             .focus(|s| s.border_color(theme.accent))
@@ -509,5 +743,19 @@ impl Main {
                     _ => {}
                 }
             }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_edge_of_the_desk_holds_a_device_back() {
+        assert_eq!(pulled(300., 800.), 300.);
+        let over = [pulled(810., 800.), pulled(900., 800.), pulled(9000., 800.)];
+        assert!(over[0] > 805. && over[0] < 810. && over[0] < over[1] && over[1] < over[2]);
+        assert!(over[2] < 800. + GIVE);
+        assert_eq!(pulled(-10., 800.), 800. - over[0]);
     }
 }

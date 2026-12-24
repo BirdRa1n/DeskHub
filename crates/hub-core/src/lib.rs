@@ -24,5 +24,5 @@ pub use lighting::{
     Direction, Effect, LightStatus, Lighting, Lights, Rgb, Supported, Zone, frame, nearest,
 };
 pub use part::{Borrowed, BorrowedState, HelperState, Part};
-pub use power::{Charge, Power, Settings, duration};
+pub use power::{Charge, Design, Palette, Power, Settings, duration};
 pub use update::{NewVersion, Update, UpdateStep};

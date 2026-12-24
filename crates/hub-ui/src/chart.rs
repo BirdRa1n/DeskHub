@@ -95,10 +95,12 @@ pub fn describe(samples: &[Sample], range: Range, fraction: f32, now: &Zoned) ->
 
 pub struct Chart {
     pub samples: Vec<Sample>,
-    pub range: Range,
+    /// How many seconds it shows. Between two ranges this is on its way.
+    pub span: f64,
     pub now: u64,
     pub alert: u8,
     pub cursor: Option<f32>,
+    pub line: Hsla,
     pub theme: Theme,
 }
 
@@ -109,10 +111,10 @@ impl Chart {
     }
 
     fn paint(&self, b: Bounds<Pixels>, window: &mut Window) {
-        let start = self.now.saturating_sub(self.range.seconds());
+        let start = self.now.saturating_sub(self.span as u64);
         let height = |percent: u8| b.bottom() - b.size.height * (f32::from(percent) / 100.);
         let place = |s: &Sample| {
-            let fraction = (s.at as f64 - start as f64) / self.range.seconds() as f64;
+            let fraction = 1. - (self.now as f64 - s.at as f64) / self.span;
             point(b.left() + b.size.width * fraction as f32, height(s.percent))
         };
         for percent in [0, 50, 100] {
@@ -128,15 +130,15 @@ impl Chart {
             let (first, last) = (points[0], points[points.len() - 1]);
             if points.len() == 1 {
                 let dot = Bounds::centered_at(first, size(px(5.), px(5.)));
-                window.paint_quad(fill(dot, self.theme.accent).corner_radii(px(2.5)));
+                window.paint_quad(fill(dot, self.line).corner_radii(px(2.5)));
             } else {
                 let mut area = PathBuilder::fill();
                 area.move_to(point(first.x, b.bottom()));
                 points.iter().for_each(|p| area.line_to(*p));
                 area.line_to(point(last.x, b.bottom()));
                 area.close();
-                paint(area, self.theme.accent_subtle, window);
-                paint(line(&points, 2.), self.theme.accent, window);
+                paint(area, self.line.opacity(0.13), window);
+                paint(line(&points, 2.5), self.line, window);
             }
             if let Some(next) = runs.peek() {
                 let gap = line(&[last, place(&next[0])], 1.).dash_array(&[px(2.), px(4.)]);

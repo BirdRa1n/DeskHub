@@ -2,11 +2,14 @@
 
 use gpui::SharedString;
 use hub_core::{
-    BorrowedState, DeviceKind, DeviceState, Direction, Effect, Fan, FanFault, FanMode, FanReport,
-    FanState, HelperState, LightStatus, Lighting, Lights, Link, Profile, Sensor, Snapshot, Status,
-    Update, UpdateStep, branding::APP_NAME, duration,
+    BorrowedState, Design, Desk, DeviceKind, DeviceState, Direction, Effect, Fan, FanFault,
+    FanMode, FanReport, FanRule, FanState, HelperState, LightStatus, Lighting, Lights, Link,
+    Palette, Profile, Sensor, Snapshot, Status, Update, UpdateStep, branding::APP_NAME, duration,
 };
 use jiff::{Timestamp, Zoned};
+
+pub const NO_DEVICES: &str =
+    "Plug in the receiver, turn on Bluetooth or use the cable. The list updates by itself.";
 
 /// Short state for lists, such as "Sleeping, seen at 12:20".
 pub fn summary(device: &DeviceState, now: &Zoned) -> String {
@@ -37,6 +40,54 @@ pub fn summary(device: &DeviceState, now: &Zoned) -> String {
             format!("{title}, seen {seen}")
         }
         _ => title.into(),
+    }
+}
+
+/// The state for the tray panel, where the level stands beside it.
+pub fn brief(device: &DeviceState, now: &Zoned) -> String {
+    let left = device.power.use_left.filter(|_| device.status == Status::Active);
+    match (full_in(device, now), left) {
+        (Some(full), _) if device.is_charging() => format!("Full in {full}"),
+        (_, Some(left)) if !device.is_charging() => format!("{} left", duration(left)),
+        _ => summary(device, now),
+    }
+}
+
+pub fn headline(snapshot: &Snapshot) -> String {
+    match snapshot.devices.iter().filter(|d| d.is_low()).count() {
+        0 => overview(snapshot).trim_end_matches('.').into(),
+        1 => "One needs charging".into(),
+        n => format!("{n} need charging"),
+    }
+}
+
+/// What the lights show, by the name of the profile where there is one. `None` without lights.
+pub fn lights_now(desk: &Desk, devices: &[DeviceState]) -> Option<String> {
+    devices.iter().find(|d| d.lights.is_some())?;
+    let profile = desk.profiles.iter().find(|p| desk.uses(p, devices));
+    Some(match (profile, desk.shared) {
+        (Some(profile), _) => profile.name.clone(),
+        (None, Some(shared)) => effect(shared.effect).into(),
+        (None, None) => "Each its own".into(),
+    })
+}
+
+/// The first temperature, and who decides the speeds.
+pub fn fans_now(report: &FanReport, rules: &[FanRule]) -> String {
+    if report.fans.iter().any(|f| f.state == FanState::TooHot) {
+        return "Too hot".into();
+    }
+    let mode = |fan: &Fan| match rules.iter().find(|r| r.id == fan.id).map(|r| &r.mode) {
+        None | Some(FanMode::Auto) => "automatic",
+        Some(FanMode::Fixed(_)) => "fixed",
+        Some(FanMode::Curve { .. }) => "curve",
+    };
+    let mut modes = report.fans.iter().map(mode);
+    let Some(first) = modes.next() else { return "No fans found".into() };
+    let mode = if modes.all(|mode| mode == first) { first } else { "mixed" };
+    match report.sensors.iter().find_map(|s| s.celsius) {
+        Some(celsius) => format!("{celsius} °C, {mode}"),
+        None => mode[..1].to_uppercase() + &mode[1..],
     }
 }
 
@@ -116,6 +167,15 @@ pub fn title(device: &DeviceState) -> &'static str {
     }
 }
 
+/// What to do about a device that needs the user.
+pub fn attention(device: &DeviceState) -> Option<String> {
+    match () {
+        () if device.is_low() => Some(format!("Charge the {}", device.name)),
+        () if device.needs_attention() => Some(format!("{} does not answer", device.name)),
+        () => None,
+    }
+}
+
 /// What it means and what to do, for the page of the device.
 pub fn advice(device: &DeviceState) -> Option<&'static str> {
     Some(match device.status {
@@ -136,6 +196,22 @@ pub fn advice(device: &DeviceState) -> Option<&'static str> {
         Status::Unsupported => "The device was found, but its battery cannot be read yet.",
         _ => return None,
     })
+}
+
+pub fn palette(palette: Palette) -> &'static str {
+    match palette {
+        Palette::Graphite => "Graphite",
+        Palette::Cobalt => "Cobalt",
+        Palette::Plum => "Plum",
+        Palette::Moss => "Moss",
+    }
+}
+
+pub fn design(design: Design) -> (&'static str, &'static str) {
+    match design {
+        Design::Panel => ("Panel", "Every device in one list, with a sidebar"),
+        Design::Stage => ("Stage", "One device at a time, filling the window"),
+    }
 }
 
 pub fn effect(effect: Effect) -> &'static str {
@@ -393,8 +469,9 @@ pub fn update(update: &Update, current: &str, now: &Zoned) -> (String, String) {
             "Only an installed one does. Every version is on the page of the project.".into(),
         ),
         (UpdateStep::Checking, _) => ("Looking for a new version".into(), "One moment.".into()),
-        (UpdateStep::Downloading(percent), _) => {
-            ("Downloading the new version".into(), format!("{percent}%"))
+        (UpdateStep::Downloading(_), found) => {
+            let hint = found.as_ref().map(|found| format!("{APP_NAME} {}", found.version));
+            ("Downloading the new version".into(), hint.unwrap_or("One moment.".into()))
         }
         (UpdateStep::Installing, _) => (
             "Installing the new version".into(),
@@ -457,6 +534,100 @@ mod tests {
     }
 
     #[test]
+    fn what_needs_the_user_says_what_to_do() {
+        let now = at("2026-12-23T14:20[UTC]").timestamp().as_second() as u64;
+        let mut d = device();
+        assert_eq!(attention(&d), None);
+        d.apply(BatteryReading::fresh(Some(64), Some(false)), now);
+        assert_eq!(attention(&d), None);
+        d.apply(BatteryReading::fresh(Some(9), Some(false)), now);
+        assert_eq!(attention(&d).as_deref(), Some("Charge the Mouse"));
+        d.status = Status::NoReading;
+        assert_eq!(attention(&d).as_deref(), Some("Mouse does not answer"));
+    }
+
+    #[test]
+    fn the_tray_panel_is_brief() {
+        let now = at("2026-12-23T14:20[UTC]");
+        let unix = now.timestamp().as_second() as u64;
+        let mut d = device();
+        d.apply(BatteryReading::fresh(Some(64), Some(false)), unix);
+        assert_eq!(brief(&d, &now), "In use, wireless receiver");
+        d.power.use_left = Some(38 * 3600);
+        assert_eq!(brief(&d, &now), "38 h left");
+        d.apply(BatteryReading::fresh(Some(64), Some(true)), unix);
+        assert_eq!(brief(&d, &now), "Charging", "the time of use says nothing now");
+        d.power.full_at = Some(unix + 4200);
+        assert_eq!(brief(&d, &now), "Full in 1 h 10 min");
+        d.status = Status::Asleep;
+        assert_eq!(brief(&d, &now), "Sleeping, seen at 14:20");
+
+        let mut low = device();
+        low.apply(BatteryReading::fresh(Some(9), Some(false)), unix);
+        let headline = |devices: &[&DeviceState]| {
+            let devices = devices.iter().map(|d| (*d).clone()).collect();
+            super::headline(&Snapshot { devices, ..Default::default() })
+        };
+        assert_eq!(headline(&[&low, &d]), "One needs charging");
+        assert_eq!(headline(&[&low, &low]), "2 need charging");
+        assert_eq!(headline(&[&d]), "No device needs attention");
+    }
+
+    #[test]
+    fn the_tray_panel_names_the_lights() {
+        let lighting = |effect| Lighting { effect, ..Default::default() };
+        let mut d = device();
+        let mut desk = Desk::default();
+        assert_eq!(lights_now(&desk, std::slice::from_ref(&d)), None, "nothing has lights");
+        d.lights = Some(Lights {
+            effects: Vec::new(),
+            onboard: false,
+            zones: Vec::new(),
+            lighting: Some(lighting(Effect::Static)),
+            status: LightStatus::Applied,
+        });
+        let devices = [d];
+        assert_eq!(lights_now(&desk, &devices).as_deref(), Some("Each its own"));
+        desk.shared = Some(lighting(Effect::Wave));
+        assert_eq!(lights_now(&desk, &devices).as_deref(), Some("Wave"));
+        let (name, shared) = ("Evening".into(), desk.shared);
+        desk.profiles.push(Profile { name, shared, own: Default::default() });
+        assert_eq!(lights_now(&desk, &devices).as_deref(), Some("Evening"));
+    }
+
+    #[test]
+    fn the_tray_panel_sums_up_the_fans() {
+        let fan = |id: &str, state| Fan {
+            id: id.into(),
+            name: id.into(),
+            rpm: Some(900),
+            percent: Some(50),
+            minimum: 30,
+            guard: "cpu".into(),
+            state,
+        };
+        let rule = |id: &str, mode| FanRule { id: id.into(), mode };
+        let sensor = |celsius| Sensor {
+            id: "cpu".into(),
+            name: "Processor".into(),
+            celsius,
+            limit: Some(90),
+        };
+        let mut report = FanReport::default();
+        assert_eq!(fans_now(&report, &[]), "No fans found");
+        report.fans = vec![fan("a", FanState::Auto), fan("b", FanState::Auto)];
+        report.sensors = vec![sensor(Some(54))];
+        assert_eq!(fans_now(&report, &[]), "54 °C, automatic");
+        let curve = rule("a", FanMode::curve("cpu"));
+        assert_eq!(fans_now(&report, std::slice::from_ref(&curve)), "54 °C, mixed");
+        assert_eq!(fans_now(&report, &[curve, rule("b", FanMode::curve("cpu"))]), "54 °C, curve");
+        report.sensors = vec![sensor(None)];
+        assert_eq!(fans_now(&report, &[]), "Automatic");
+        report.fans[1].state = FanState::TooHot;
+        assert_eq!(fans_now(&report, &[]), "Too hot");
+    }
+
+    #[test]
     fn an_old_level_always_carries_its_time() {
         let now = at("2026-12-23T14:20[UTC]");
         let mut d = device();
@@ -514,6 +685,8 @@ mod tests {
         let (title, hint) = update(&u, "0.1.0", &now);
         assert_eq!(title, "DeskHub 0.2.0 is available");
         assert_eq!(hint, "No connection. You have 0.1.0. The download has 7.0 MB.");
+        u.step = UpdateStep::Downloading(40);
+        assert_eq!(update(&u, "0.1.0", &now).1, "DeskHub 0.2.0");
     }
 
     #[test]

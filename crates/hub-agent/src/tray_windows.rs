@@ -1,15 +1,17 @@
 //! Tray icon and the Win32 message loop it needs. The loop sleeps until a message arrives.
 
 use std::cell::RefCell;
-use std::process::{Child, Command};
+use std::io::Write;
+use std::process::{Child, Command, Stdio};
 use std::ptr::null_mut;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use hub_core::branding::APP_NAME;
+use hub_ipc::window;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, MouseButton, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM};
 use windows_sys::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
@@ -22,14 +24,13 @@ use windows_sys::Win32::UI::Shell::{
     NIN_BALLOONUSERCLICK, NOTIFYICONDATAW, SetWindowSubclass, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ASFW_ANY, AllowSetForegroundWindow, DispatchMessageW, EnumWindows, GetMessageW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, MSG, PBT_APMRESUMEAUTOMATIC, PM_NOREMOVE,
-    PeekMessageW, PostThreadMessageW, SW_RESTORE, SetForegroundWindow, ShowWindow,
-    TranslateMessage, WM_APP, WM_POWERBROADCAST, WM_QUIT, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK,
-    WTS_SESSION_UNLOCK,
+    ASFW_ANY, AllowSetForegroundWindow, DispatchMessageW, GetMessageW, MSG, PBT_APMRESUMEAUTOMATIC,
+    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, TranslateMessage, WM_APP, WM_POWERBROADCAST,
+    WM_QUIT, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 
 use crate::autostart;
+use crate::clicks::Clicks;
 
 /// Message to this thread, see `Handle::open_window`.
 const OPEN_WINDOW: u32 = WM_APP;
@@ -162,6 +163,13 @@ pub fn watch_sleep(notify: impl Fn() + Send + Sync + 'static) {
     let _ = ON_RESUME.set(Box::new(notify));
 }
 
+static WANTS_PANEL: OnceLock<Box<dyn Fn() -> bool + Send + Sync>> = OnceLock::new();
+
+/// Asked at each click, whether it opens the panel.
+pub fn panel_when(wanted: impl Fn() -> bool + Send + Sync + 'static) {
+    let _ = WANTS_PANEL.set(Box::new(wanted));
+}
+
 /// Truncates to the buffer, keeping its final zero.
 fn copy_text(buffer: &mut [u16], text: &str) {
     let mut used = 0;
@@ -186,7 +194,7 @@ unsafe extern "system" fn on_tray_message(
 ) -> LRESULT {
     const TRAY_ICON_MESSAGE: u32 = 6002; // tray-icon's callback message
     if message == TRAY_ICON_MESSAGE && lparam as u32 == NIN_BALLOONUSERCLICK {
-        open_ui();
+        ask_ui(window::WINDOW);
     }
     if message == WM_POWERBROADCAST
         && wparam as u32 == PBT_APMRESUMEAUTOMATIC
@@ -240,17 +248,30 @@ pub fn run() -> Result<()> {
     STARTUP.set(Some(startup));
     MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
         if event.id == open_id {
-            open_ui();
+            ask_ui(window::WINDOW);
         } else if event.id == startup_id {
             STARTUP.with_borrow(|item| item.iter().for_each(change_startup));
         } else if event.id == quit_id {
             quitter.quit();
         }
     })));
-    TrayIconEvent::set_event_handler(Some(|event| {
-        if let TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } = event {
-            open_ui();
+    let clicks = Mutex::new(Clicks::default());
+    TrayIconEvent::set_event_handler(Some(move |event| match event {
+        TrayIconEvent::Click {
+            button: MouseButton::Left,
+            button_state: MouseButtonState::Up,
+            ..
+        } => {
+            let click = clicks.lock().unwrap().up();
+            if click && WANTS_PANEL.get().is_some_and(|wanted| wanted()) {
+                ask_ui(window::PANEL);
+            }
         }
+        TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => {
+            clicks.lock().unwrap().double();
+            ask_ui(window::WINDOW);
+        }
+        _ => {}
     }));
 
     let result = message_loop();
@@ -271,7 +292,7 @@ fn message_loop() -> Result<()> {
             match GetMessageW(&mut msg, null_mut(), 0, 0) {
                 0 => return Ok(()),
                 -1 => bail!("message loop failed: {}", std::io::Error::last_os_error()),
-                _ if msg.hwnd.is_null() && msg.message == OPEN_WINDOW => open_ui(),
+                _ if msg.hwnd.is_null() && msg.message == OPEN_WINDOW => ask_ui(window::WINDOW),
                 _ if msg.hwnd.is_null() && msg.message == SHOW_STARTUP => {
                     STARTUP.with_borrow(|item| {
                         item.iter().for_each(|item| item.set_checked(autostart::is_on()));
@@ -286,35 +307,29 @@ fn message_loop() -> Result<()> {
     }
 }
 
-fn open_ui() {
+/// Passes a word of `hub_ipc::window` to the window process, and starts that when it is needed.
+fn ask_ui(command: &str) {
     let ui = &mut *UI.lock().unwrap();
-    if is_running(ui) {
-        let id = ui.as_ref().map_or(0, Child::id);
-        // SAFETY: the callback matches and `id` is passed by value.
-        unsafe { EnumWindows(Some(raise), id as LPARAM) };
+    if is_running(ui) && ui.as_mut().is_some_and(|child| send(child, command).is_ok()) {
         return;
     }
-    match spawn_ui() {
-        Ok(child) => *ui = Some(child),
-        Err(error) => eprintln!("cannot open the window: {error:#}"),
+    let started = spawn_ui().and_then(|mut child| {
+        let sent = send(&mut child, command);
+        // Kept even then, so that quitting ends it.
+        *ui = Some(child);
+        sent
+    });
+    if let Err(error) = started {
+        eprintln!("cannot open the window: {error:#}");
     }
 }
 
-/// Brings the window of the process `id` to the front and stops looking.
-unsafe extern "system" fn raise(window: HWND, id: LPARAM) -> i32 {
-    let mut owner = 0;
-    // SAFETY: Windows passes a valid window, and `owner` outlives the call.
-    unsafe {
-        GetWindowThreadProcessId(window, &mut owner);
-        if owner != id as u32 || IsWindowVisible(window) == 0 {
-            return 1;
-        }
-        if IsIconic(window) != 0 {
-            ShowWindow(window, SW_RESTORE);
-        }
-        SetForegroundWindow(window);
-    }
-    0
+fn send(child: &mut Child, command: &str) -> Result<()> {
+    // Only this process may pass on the right to come to the front, as it has the click.
+    // SAFETY: takes no pointers.
+    unsafe { AllowSetForegroundWindow(child.id()) };
+    let input = child.stdin.as_mut().context("the window takes no commands")?;
+    Ok(writeln!(input, "{command}")?)
 }
 
 /// The menu already changed the mark. It goes back when Windows refuses.
@@ -327,7 +342,11 @@ fn change_startup(item: &CheckMenuItem) {
 
 fn spawn_ui() -> Result<Child> {
     let path = std::env::current_exe()?.with_file_name("hub-ui.exe");
-    Command::new(&path).spawn().with_context(|| path.display().to_string())
+    Command::new(&path)
+        .arg(window::ARGUMENT)
+        .stdin(Stdio::piped())
+        .spawn()
+        .with_context(|| path.display().to_string())
 }
 
 #[cfg(test)]

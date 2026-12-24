@@ -1,20 +1,23 @@
 //! The page of one device: level, history and alert settings.
 
 use gpui::{
-    Context, Div, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Role,
-    SharedString, Window, div, prelude::*, px,
+    AnimationExt, AnyElement, App, Context, Div, FontWeight, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, Role, SharedString, Stateful, Window, div, prelude::*, px,
 };
-use hub_core::{AlertRule, DeviceState, Level, Rgb, Status};
+use hub_core::{AlertRule, Design, DeviceState, Level, Rgb, Status};
 use hub_ipc::{Request, Response};
 use jiff::Zoned;
 
+use std::rc::Rc;
+
 use crate::chart::{self, Chart, Range};
+use crate::motion::{spring, toward};
 use crate::theme::Theme;
 use crate::widgets::{
-    Slider, button, card, drawing, focus_ring, level_color, notice, option, settings_row, slider,
-    switch, tab, thumb,
+    Act, Notice, Slider, caption, card, drawing, focus_ring, group, level_color, notices, option,
+    percent, segments, settings_row, slider, small, switch, thumb,
 };
-use crate::{Drag, Main, Tab, assets, heading, muted, wording};
+use crate::{Drag, Main, Tab, aside, assets, muted, page_title, wording};
 
 impl Main {
     /// Loads the history of the open device, again whenever its level changed.
@@ -49,7 +52,7 @@ impl Main {
     }
 
     /// The rule to show, which may not have reached the agent yet.
-    fn rule(&self, device: &DeviceState) -> AlertRule {
+    pub fn rule(&self, device: &DeviceState) -> AlertRule {
         match &self.draft {
             Some((id, rule)) if *id == device.id => *rule,
             _ => device.alert,
@@ -149,84 +152,104 @@ impl Main {
     }
 
     pub fn device_page(&self, device: &DeviceState, theme: Theme, cx: &mut Context<Self>) -> Div {
-        let borrowed = device.borrowed.as_ref();
+        let borrowed = device.borrowed.as_ref().map(|b| self.borrowed_row(b, theme, cx));
         self.device_pages(device, theme, cx)
-            .children(borrowed.map(|b| self.borrowed_row(b, theme, cx).mt(px(20.))))
+            .children(borrowed.map(|row| group([row.into_any_element()], theme).mt(px(20.))))
+    }
+
+    pub fn device_title(&self, device: &DeviceState, theme: Theme, cx: &mut Context<Self>) -> Div {
+        let title = page_title(device.name.clone());
+        match (&device.lights, device.has_battery()) {
+            (None, _) => title,
+            (Some(_), false) => {
+                let link = wording::link(device.link);
+                let origin = format!("{}, {link}", wording::kind(device.kind));
+                title.child(muted(origin, theme).flex_none())
+            }
+            (Some(_), true) => title.child(aside(self.tabs(theme, cx))),
+        }
     }
 
     fn device_pages(&self, device: &DeviceState, theme: Theme, cx: &mut Context<Self>) -> Div {
-        let origin = format!("{}, {}", wording::kind(device.kind), wording::link(device.link));
-        let page = div()
-            .flex()
-            .flex_col()
-            .child(heading(device.name.clone()))
-            .child(muted(origin, theme).mb(px(16.)));
-        let Some(lights) = &device.lights else {
-            return page.child(self.battery_page(device, theme, cx));
-        };
-        if !device.has_battery() {
-            return page.child(self.lighting_page(device, lights, theme, cx));
-        }
-        let choice = |id, label, target: Tab, cx: &mut Context<Self>| {
-            tab(id, label, self.tab == target, theme).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.tab = target;
-                    this.stop_preview(cx);
-                    cx.notify();
-                },
-            ))
-        };
-        page.child(
-            div()
-                .flex()
-                .gap(px(22.))
-                .mt(px(-8.))
-                .mb(px(16.))
-                .border_b_1()
-                .border_color(theme.border)
-                .child(choice("tab-battery", "Battery", Tab::Battery, cx))
-                .child(choice("tab-lighting", "Lighting", Tab::Lighting, cx)),
-        )
-        .child(match self.tab {
-            Tab::Battery => self.battery_page(device, theme, cx),
-            Tab::Lighting => self.lighting_page(device, lights, theme, cx),
+        div().flex().flex_col().pt(px(16.)).child(match &device.lights {
+            Some(lights) if !device.has_battery() || self.tab() == Tab::Lighting => {
+                self.lighting_page(device, lights, theme, cx)
+            }
+            _ => self.battery_page(device, theme, cx),
         })
+    }
+
+    /// The Stage begins with the lights, as it shows the level beside them.
+    pub fn tab(&self) -> Tab {
+        let first = if self.design == Design::Stage { Tab::Lighting } else { Tab::Battery };
+        self.tab.unwrap_or(first)
+    }
+
+    pub fn tabs(&self, theme: Theme, cx: &mut Context<Self>) -> Div {
+        let tabs =
+            [("Battery", Tab::Battery), ("Lighting", Tab::Lighting)].map(|(label, target)| {
+                option(label, self.tab() == target, theme).role(Role::Tab).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.tab = Some(target);
+                        this.stop_preview(cx);
+                        cx.notify();
+                    },
+                ))
+            });
+        segments("tabs", Some(self.tab() as usize), tabs, theme)
+    }
+
+    /// What the state of the battery means, and what to do.
+    /// A button that reads the devices again.
+    pub fn retry(cx: &mut Context<Self>) -> (&'static str, Act) {
+        let main = cx.weak_entity();
+        let act = move |_: &mut Window, cx: &mut App| {
+            // Fails only when the window was closed meanwhile.
+            let _ = main.update(cx, |_, cx| Self::refresh(cx));
+        };
+        ("Try again", Rc::new(act))
+    }
+
+    pub fn battery_notice(device: &DeviceState, cx: &mut Context<Self>) -> Option<Notice> {
+        let alert = device.needs_attention();
+        let retry = matches!(device.status, Status::NoReading | Status::InUseElsewhere);
+        let glyph = match device.status {
+            Status::Asleep => "moon.svg",
+            _ if alert => "warning.svg",
+            _ => assets::icon(device.kind),
+        };
+        let (title, advice) = (wording::title(device).into(), wording::advice(device)?.into());
+        Some(Notice { glyph, title, advice, alert, act: retry.then(|| Self::retry(cx)) })
     }
 
     fn battery_page(&self, device: &DeviceState, theme: Theme, cx: &mut Context<Self>) -> Div {
         let now = Zoned::now();
-        let alert = device.needs_attention();
         let title = wording::title(device);
-        let retry = matches!(device.status, Status::NoReading | Status::InUseElsewhere);
-        let page = div().flex().flex_col().children(wording::advice(device).map(|advice| {
-            let glyph = match device.status {
-                Status::Asleep => "moon.svg",
-                _ if alert => "warning.svg",
-                _ => assets::icon(device.kind),
-            };
-            notice(glyph, title, advice, alert, theme).when(retry, |s| {
-                s.child(
-                    button("retry", "Try again", theme)
-                        .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx))),
-                )
-            })
-        }));
+        let page = div()
+            .flex()
+            .flex_col()
+            .child(notices("battery-notice", Self::battery_notice(device, cx), theme).below(14.));
         match device.level {
             Some(level) => page
                 .child(
                     div()
                         .flex()
-                        .gap(px(3.))
+                        .gap(px(12.))
                         .child(self.level_card(device, level, &now, theme))
-                        .child(self.history_card(device, level, &now, theme, cx)),
+                        .child(
+                            card(theme)
+                                .flex()
+                                .flex_1()
+                                .min_w_0()
+                                .flex_col()
+                                .px(px(20.))
+                                .py(px(16.))
+                                .child(self.history(device, level, &now, theme, cx)),
+                        ),
                 )
-                .child(life_row(device, theme))
-                .children(wording::charge(device, &now).map(|(label, value, hint)| {
-                    settings_row(label, Some(hint.into()), theme)
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
-                }))
-                .child(div().mt(px(20.)).font_weight(FontWeight::SEMIBOLD).child("Alerts"))
-                .children(self.alert_rows(device, theme, cx)),
+                .child(group(life_rows(device, &now, theme), theme).mt(px(14.)))
+                .child(caption("Alerts", theme))
+                .child(group(self.alert_rows(device, theme, cx), theme)),
             None => page.child(
                 card(theme)
                     .flex()
@@ -253,22 +276,25 @@ impl Main {
     fn level_card(&self, device: &DeviceState, level: Level, now: &Zoned, theme: Theme) -> Div {
         let seen = wording::seen(device, now).unwrap_or_default();
         let current = device.status == Status::Active;
+        let read = if current { "Read" } else { "Last read" };
         card(theme)
             .flex()
             .flex_none()
             .flex_col()
-            .w(px(200.))
-            .p(px(20.))
+            .w(px(216.))
+            .min_h(px(236.))
+            .px(px(20.))
+            .py(px(18.))
             .child(
                 div()
                     .text_size(px(52.))
                     .line_height(px(56.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(level_color(device, theme.text, theme))
-                    .child(format!("{}%", level.percent)),
+                    .child(percent(level.percent)),
             )
-            .child(div().mt(px(8.)).font_weight(FontWeight::SEMIBOLD).child(wording::title(device)))
-            .child(muted(format!("{} {seen}", if current { "Read" } else { "Last read" }), theme))
+            .child(div().mt(px(4.)).font_weight(FontWeight::SEMIBOLD).child(wording::title(device)))
+            .child(small(format!("{read} {seen}, {}", wording::link(device.link)), theme))
             .child(
                 div()
                     .flex()
@@ -276,11 +302,12 @@ impl Main {
                     .items_center()
                     .justify_center()
                     .pt(px(12.))
-                    .child(drawing(device, 150., 90., theme)),
+                    .child(drawing(device, 160., 92., theme)),
             )
     }
 
-    fn history_card(
+    /// The chart of the levels, with its range and its axis.
+    pub fn history(
         &self,
         device: &DeviceState,
         level: Level,
@@ -302,15 +329,22 @@ impl Main {
             Some((_, text)) => text.clone().into(),
             None => "Battery history. Use the arrow keys to read values.".into(),
         };
-        let chart = Chart {
+        let low = device.is_low() && !theme.is_stage();
+        let end = now.timestamp().as_second().max(0) as u64;
+        let (alert, cursor) = (self.rule(device).percent, self.cursor);
+        // Another range stretches the time. Its logarithm, so that this looks even.
+        let span = toward((self.range.seconds() as f32).ln(), 0.0005);
+        let chart = move |span: f32| Chart {
+            line: if low { theme.warning_strong } else { theme.accent },
             samples,
-            range: self.range,
-            now: now.timestamp().as_second().max(0) as u64,
-            alert: self.rule(device).percent,
-            cursor: self.cursor,
+            span: f64::from(span).exp(),
+            now: end,
+            alert,
+            cursor,
             theme,
         };
-        let bounds = self.chart_bounds.clone();
+        let (bounds, area) = (self.chart_bounds.clone(), self.chart_bounds.clone());
+        let at = Range::ALL.iter().position(|r| *r == self.range);
         let ranges = Range::ALL.map(|range| {
             option(range.label(), range == self.range, theme).on_click(cx.listener(
                 move |this, _, _, cx| {
@@ -320,18 +354,19 @@ impl Main {
                 },
             ))
         });
-        card(theme)
+        div()
+            .flex()
             .flex_1()
             .min_w_0()
-            .p(px(20.))
+            .flex_col()
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .mb(px(16.))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("History"))
-                    .child(div().flex().gap(px(2.)).children(ranges)),
+                    .mb(px(14.))
+                    .child(div().font_weight(FontWeight::BOLD).child("History"))
+                    .child(segments("ranges", at, ranges, theme)),
             )
             .child(
                 div()
@@ -341,7 +376,8 @@ impl Main {
                     .focusable()
                     .tab_stop(true)
                     .relative()
-                    .h(px(150.))
+                    .flex_1()
+                    .min_h(px(134.))
                     .bg(theme.surface)
                     .focus_visible(focus_ring(theme))
                     .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
@@ -363,13 +399,11 @@ impl Main {
                             cx.notify();
                         }
                     }))
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .overflow_hidden()
-                            .child(chart.element(self.chart_bounds.clone()).size_full()),
-                    )
+                    .child(div().absolute().inset_0().overflow_hidden().child(
+                        div().size_full().with_spring("span", span, move |s, span| {
+                            s.child(chart(span).element(area).size_full())
+                        }),
+                    ))
                     .children(tip.map(|(at, text)| {
                         let tip = div()
                             .absolute()
@@ -397,18 +431,21 @@ impl Main {
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .text_color(theme.text_muted)
-                    .children(self.range.axis(now)),
+                    .children(self.range.axis(now))
+                    .with_spring(self.range.label(), spring(true).from(0.), |s, share| {
+                        s.opacity(share)
+                    }),
             )
     }
 
-    fn alert_rows(&self, device: &DeviceState, theme: Theme, cx: &mut Context<Self>) -> [Div; 3] {
+    /// The level, a notification and only one of them.
+    pub fn alert_controls(
+        &self,
+        device: &DeviceState,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> [Stateful<Div>; 3] {
         let rule = self.rule(device);
-        let once_hint = format!("Otherwise, again at every {}% lost", AlertRule::REPEAT_STEP);
-        let limit_hint = if device.coarse {
-            "The dashed line in the chart. This device reports its level in steps of 10%."
-        } else {
-            "The dashed line in the chart"
-        };
         let track = Slider {
             label: "Alert when it reaches",
             value: rule.percent,
@@ -426,7 +463,6 @@ impl Main {
                     this.save_rule(cx);
                 }
             }));
-        let value = div().w(px(40.)).text_right().child(format!("{}%", rule.percent));
         let notify = switch("notify", "Show a notification", rule.notify, theme).on_click(
             cx.listener(|this, _, _, cx| {
                 this.change_rule(|r| r.notify = !r.notify, cx);
@@ -439,20 +475,53 @@ impl Main {
                 this.save_rule(cx);
             }),
         );
-        [
+        [level, notify, once]
+    }
+
+    fn alert_rows(
+        &self,
+        device: &DeviceState,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let [level, notify, once] = self.alert_controls(device, theme, cx);
+        let value = percent_text(self.rule(device).percent);
+        let once_hint = format!("Otherwise, again at every {}% lost", AlertRule::REPEAT_STEP);
+        let limit_hint = if device.coarse {
+            "The dashed line in the chart. This device reports its level in steps of 10%."
+        } else {
+            "The dashed line in the chart"
+        };
+        let rows = [
             settings_row("Alert when it reaches", Some(limit_hint.into()), theme)
                 .child(level)
                 .child(value),
             settings_row("Show a notification", None, theme).child(notify),
             settings_row("Alert once per discharge", Some(once_hint.into()), theme).child(once),
-        ]
+        ];
+        rows.map(IntoElement::into_any_element).into()
     }
 }
 
-fn life_row(device: &DeviceState, theme: Theme) -> Div {
-    let (label, value, hint) = wording::battery_life(device);
-    settings_row(label, Some(hint.into()), theme)
-        .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
+/// How long the battery lasts, and its last charge.
+pub fn life_rows(device: &DeviceState, now: &Zoned, theme: Theme) -> Vec<AnyElement> {
+    let facts = [Some(wording::battery_life(device)), wording::charge(device, now)];
+    let row = |(label, value, hint): (_, String, String)| {
+        settings_row(label, Some(hint.into()), theme)
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
+            .into_any_element()
+    };
+    facts.into_iter().flatten().map(row).collect()
+}
+
+/// Beside a slider.
+pub fn percent_text(percent: u8) -> Div {
+    div()
+        .flex_none()
+        .w(px(40.))
+        .text_right()
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(format!("{percent}%"))
 }
 
 /// -1 or 1 for the arrow keys.

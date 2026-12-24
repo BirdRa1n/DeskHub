@@ -1,24 +1,26 @@
 //! The lights of one device, and the controls shared with the desk: preview, effect, color, brightness and speed.
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Context, Div, FontWeight, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, Rgba, Role,
-    SharedString, Stateful, div, linear_color_stop, linear_gradient, prelude::*, px, relative,
+    App, Context, Div, FontWeight, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, Rgba, Role,
+    SharedString, Stateful, Window, div, linear_color_stop, linear_gradient, prelude::*, px,
+    relative,
 };
 use hub_core::{DeviceState, Effect, LightStatus, Lighting, Lights, Path, Rgb, Supported, frame};
 use hub_ipc::{Request, Response};
 
-use crate::device_page::arrow;
+use crate::device_page::{arrow, percent_text};
+use crate::stage::column_row;
 use crate::theme::Theme;
 use crate::widgets::{
-    Slider, button, card, control, drawing_with, focus_ring, notice, option, quiet_button,
-    settings_row, slider, thumb,
+    Notice, Room, Slider, card, choices, control, drawing_of, focus_ring, group, notices, option,
+    quiet_button, room, settings_row, slider, small, thumb, touch,
 };
 use crate::{Drag, Main, Page, assets, wording};
 
 const PREVIEW: Duration = Duration::from_secs(6);
-const PREVIEW_FRAME: Duration = Duration::from_millis(50);
 
 const SWATCHES: [(u32, &str); 12] = [
     (0xFF3B30, "Red"),
@@ -44,6 +46,8 @@ pub struct LightEditor {
     /// Digits typed so far in the color field.
     hex: Option<String>,
     preview: Option<Instant>,
+    /// The last choice that there was, for parts that close when it is gone.
+    pub last: Lighting,
 }
 
 impl LightEditor {
@@ -51,6 +55,11 @@ impl LightEditor {
         self.hex = None;
         self.preview = None;
     }
+}
+
+/// Among the choices of effects.
+pub fn effect_index(effect: Effect) -> Option<usize> {
+    Effect::ALL.iter().position(|e| *e == effect)
 }
 
 impl Main {
@@ -125,27 +134,13 @@ impl Main {
         if self.lights.preview.take().is_some() {
             return;
         }
-        let started = Instant::now();
-        self.lights.preview = Some(started);
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(PREVIEW_FRAME).await;
-                let playing = this.update(cx, |this, cx| {
-                    if this.lights.preview != Some(started) {
-                        return false;
-                    }
-                    if started.elapsed() >= PREVIEW {
-                        this.lights.preview = None;
-                    }
-                    cx.notify();
-                    this.lights.preview.is_some()
-                });
-                if !playing.unwrap_or(false) {
-                    return;
-                }
-            }
-        })
-        .detach();
+        self.lights.preview = Some(Instant::now());
+    }
+
+    /// Whether the preview goes on. Each frame of the window shows the next moment of it.
+    pub fn step_preview(&mut self) -> bool {
+        self.lights.preview = self.lights.preview.filter(|started| started.elapsed() < PREVIEW);
+        self.lights.preview.is_some()
     }
 
     pub fn stop_preview(&mut self, cx: &mut Context<Self>) {
@@ -196,73 +191,121 @@ impl Main {
         let page = div()
             .flex()
             .flex_col()
-            .children(wording::lighting_advice(device, lights).map(|(title, advice)| {
-                let failed =
-                    matches!(lights.status, LightStatus::InUse(_) | LightStatus::Failed(_));
-                notice("lighting.svg", title, advice, false, theme).when(failed, |s| {
-                    s.child(
-                        button("retry", "Try again", theme)
-                            .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx))),
-                    )
-                })
-            }))
+            .child(
+                notices("lighting-notice", Self::lighting_notice(device, lights, cx), theme)
+                    .below(14.),
+            )
             .child(self.preview_card(device, lighting, path, theme, cx));
         if snapshot.is_some_and(|s| s.desk.shared.is_some()) {
-            let advice = "One effect for all devices is on. Turn it off there to choose here.";
-            return page.child(
-                notice("desk.svg", "Follows the desk", advice, false, theme).mt(px(3.)).child(
-                    quiet_button("desk", "Open the desk", theme)
-                        .on_click(cx.listener(|this, _, _, cx| this.show(Page::Desk, cx))),
-                ),
-            );
+            return page.child(Self::follows_desk(cx).draw(theme).mt(px(14.)));
         }
         let release = lighting.map(|_| {
             quiet_button("release", "Leave lights alone", theme)
                 .on_click(cx.listener(|this, _, _, cx| this.set_lighting(None, cx)))
         });
-        let available = |effect| {
-            lights.supported(effect).is_some()
-                && (effect != Effect::Battery || device.level.is_some())
-        };
+        let available = |effect| is_available(effect, device, lights);
         let hint = wording::lighting_cost(lights, lighting).into();
-        let supported = lighting.and_then(|l| lights.supported(l.effect));
-        page.child(self.effect_card(hint, lighting, available, release, theme, cx))
-            .children(lighting.zip(supported).map(|(l, s)| self.light_settings(l, s, theme, cx)))
+        let effects = self.effects(hint, lighting, available, release, theme, cx);
+        let shown = self.lights.last;
+        let supported = lights.supported(shown.effect);
+        let some = supported.is_some_and(|s| s.color || s.brightness || s.speed);
+        let rows = self.light_settings(shown, supported, theme, cx);
+        // The line above the first row is under the edge of the card, whichever row that is.
+        let rows =
+            card(theme).child(div().overflow_hidden().child(div().mt(px(-1.)).children(rows)));
+        page.child(group([effects.into_any_element()], theme).mt(px(14.)))
+            .child(room("light-settings", lighting.is_some() && some, rows, theme).above(14.))
     }
 
-    /// Color, brightness and speed, as far as the effect has them.
-    pub fn light_settings(
+    /// What keeps the lights from changing.
+    pub fn lighting_notice(
+        device: &DeviceState,
+        lights: &Lights,
+        cx: &mut Context<Self>,
+    ) -> Option<Notice> {
+        let (title, advice) = wording::lighting_advice(device, lights)?;
+        let alert = matches!(lights.status, LightStatus::InUse(_) | LightStatus::Failed(_));
+        let glyph = if alert { "warning.svg" } else { "lighting.svg" };
+        let act = alert.then(|| Self::retry(cx));
+        Some(Notice { glyph, title: title.into(), advice: advice.into(), alert, act })
+    }
+
+    pub fn follows_desk(cx: &mut Context<Self>) -> Notice {
+        let open = cx.weak_entity();
+        let act = move |_: &mut Window, cx: &mut App| {
+            // Fails only when the window was closed meanwhile.
+            let _ = open.update(cx, |this, cx| this.show(Page::Desk, cx));
+        };
+        Notice {
+            glyph: "desk.svg",
+            title: "Follows the desk".into(),
+            advice: "One effect for all devices is on. Turn it off there to choose here.".into(),
+            alert: false,
+            act: Some(("Open the desk", Rc::new(act))),
+        }
+    }
+
+    /// The same as `light_settings`, for a column.
+    pub fn light_column(
         &self,
         lighting: Lighting,
-        supported: Supported,
+        supported: Option<Supported>,
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Div {
+        const GAP: f32 = 12.;
+        let has = |part: fn(Supported) -> bool| supported.is_some_and(part);
+        let mut slider = |label, drag, value: u8| {
+            let track = self.percent_slider(label, drag, value, theme, cx);
+            column_row(label, track, percent_text(value))
+        };
+        let brightness = slider("Brightness", Drag::Brightness, lighting.brightness);
+        let speed = slider("Speed", Drag::Speed, lighting.speed);
+        let color = div()
+            .flex()
+            .flex_col()
+            .gap(px(GAP))
+            .child(swatches(lighting.color, 26., theme, cx).gap_0().justify_between())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(self.hue_bar(lighting.color, theme, cx))
+                    .child(self.hex_field(lighting.color, theme, cx)),
+            );
         div()
-            .when(supported.color, |s| {
-                s.child(settings_row("Color", None, theme).child(swatches(
-                    lighting.color,
-                    theme,
-                    cx,
-                )))
-                .child(
-                    settings_row("Custom color", None, theme)
-                        .child(self.hue_bar(lighting.color, theme, cx))
-                        .child(self.hex_field(lighting.color, theme, cx)),
-                )
-            })
-            .when(supported.brightness, |s| {
-                s.child(self.percent_row(
-                    "Brightness",
-                    Drag::Brightness,
-                    lighting.brightness,
-                    theme,
-                    cx,
-                ))
-            })
-            .when(supported.speed, |s| {
-                s.child(self.percent_row("Speed", Drag::Speed, lighting.speed, theme, cx))
-            })
+            .flex()
+            .flex_col()
+            .gap(px(GAP))
+            .child(room("brightness", has(|s| s.brightness), brightness, theme).gap(GAP))
+            .child(room("speed", has(|s| s.speed), speed, theme).gap(GAP))
+            .child(room("color", has(|s| s.color), color, theme).gap(GAP))
+    }
+
+    /// Color, brightness and speed. Those that the effect does not have are closed.
+    pub fn light_settings(
+        &self,
+        lighting: Lighting,
+        supported: Option<Supported>,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> [Room; 4] {
+        let has = |part: fn(Supported) -> bool| supported.is_some_and(part);
+        let colors =
+            settings_row("Color", None, theme).child(swatches(lighting.color, 32., theme, cx));
+        let custom = settings_row("Custom color", None, theme)
+            .child(self.hue_bar(lighting.color, theme, cx))
+            .child(self.hex_field(lighting.color, theme, cx));
+        let mut row = |label, drag, value| self.percent_row(label, drag, value, theme, cx);
+        let brightness = row("Brightness", Drag::Brightness, lighting.brightness);
+        let speed = row("Speed", Drag::Speed, lighting.speed);
+        [
+            line("colors", has(|s| s.color), colors, theme),
+            line("custom", has(|s| s.color), custom, theme),
+            line("brightness", has(|s| s.brightness), brightness, theme),
+            line("speed", has(|s| s.speed), speed, theme),
+        ]
     }
 
     /// The lights of a device over its drawing.
@@ -319,37 +362,33 @@ impl Main {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Div {
-        let leds = self.led_dots(device, lighting, path, theme);
+        let dark = theme.unlit();
+        let leds = self.led_dots(device, lighting, path, dark);
         card(theme)
             .relative()
             .flex()
             .items_center()
             .justify_center()
-            .h(px(150.))
-            .child(drawing_with(device, 430., 122., leds, theme))
+            .h(px(216.))
+            .child(drawing_of(device.kind, 440., 184., leds, dark))
             .when(lighting.is_some_and(|l| l.effect.is_animated()), |s| {
                 let button = self.play_button(theme, cx);
                 s.child(div().absolute().right(px(14.)).bottom(px(14.)).child(button))
             })
     }
 
-    pub fn effect_card(
+    pub fn effect_choices(
         &self,
-        hint: SharedString,
         lighting: Option<Lighting>,
         available: impl Fn(Effect) -> bool,
-        release: Option<Stateful<Div>>,
         theme: Theme,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let choices = Effect::ALL.map(|effect| {
+    ) -> [Stateful<Div>; 8] {
+        Effect::ALL.map(|effect| {
             let selected = lighting.is_some_and(|l| l.effect == effect);
             let label = wording::effect(effect);
-            let choice = option(label, selected, theme)
-                .justify_center()
-                .h(px(38.))
-                .border_color(if selected { theme.accent } else { theme.border });
-            div().flex_1().min_w(px(110.)).child(if available(effect) {
+            let choice = option(label, selected, theme).h(px(34.)).px(px(0.));
+            if available(effect) {
                 choice.on_click(cx.listener(move |this, _, _, cx| {
                     this.choose(|l| l.effect = effect, cx);
                 }))
@@ -359,41 +398,53 @@ impl Main {
                     .tab_stop(false)
                     .cursor_default()
                     .opacity(0.4)
-            })
-        });
-        let [a, b, c, d, e, f, g, h] = choices;
-        let row = |choices: [Div; 4]| div().flex().gap(px(6.)).children(choices);
-        card(theme)
-            .mt(px(3.))
-            .px(px(20.))
-            .pt(px(12.))
-            .pb(px(16.))
+                    // It does not answer to the mouse.
+                    .child(div().absolute().inset_0().occlude())
+            }
+        })
+    }
+
+    /// The choice of an effect, for a `group`.
+    pub fn effects(
+        &self,
+        hint: SharedString,
+        lighting: Option<Lighting>,
+        available: impl Fn(Effect) -> bool,
+        release: Option<Stateful<Div>>,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let options = self.effect_choices(lighting, available, theme, cx);
+        let columns = if self.page_width() > 740. { 8 } else { 4 };
+        div()
             .flex()
             .flex_col()
-            .gap(px(6.))
+            .gap(px(12.))
+            .px(px(18.))
+            .pt(px(12.))
+            .pb(px(16.))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .min_h(px(44.))
-                    .mb(px(4.))
+                    .gap(px(16.))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .child(div().font_weight(FontWeight::SEMIBOLD).child("Effect"))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .line_height(px(18.))
-                                    .text_color(theme.text_muted)
-                                    .child(hint),
-                            ),
+                            .child(small(hint, theme)),
                     )
                     .children(release),
             )
-            .child(row([a, b, c, d]))
-            .child(row([e, f, g, h]))
+            .child(choices(
+                div().grid().grid_cols(columns).gap(px(7.)),
+                "effects",
+                lighting.and_then(|l| effect_index(l.effect)),
+                options,
+                9.,
+                theme,
+            ))
     }
 
     fn percent_row(
@@ -404,29 +455,38 @@ impl Main {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Div {
-        let track = Slider { label, value, min: 0, max: 100 };
         settings_row(label, None, theme)
-            .child(
-                slider(track, self.sliders[drag as usize].clone(), theme)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            this.start_drag(drag, event, cx);
-                        }),
-                    )
-                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                        let Some(step) = arrow(event) else { return };
-                        let next = |value: u8| value.saturating_add_signed(step).min(100);
-                        this.choose(
-                            |l| match drag {
-                                Drag::Speed => l.speed = next(l.speed),
-                                _ => l.brightness = next(l.brightness),
-                            },
-                            cx,
-                        );
-                    })),
+            .child(self.percent_slider(label, drag, value, theme, cx))
+            .child(percent_text(value))
+    }
+
+    fn percent_slider(
+        &self,
+        label: &'static str,
+        drag: Drag,
+        value: u8,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let track = Slider { label, value, min: 0, max: 100 };
+        slider(track, self.sliders[drag as usize].clone(), theme)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    this.start_drag(drag, event, cx);
+                }),
             )
-            .child(div().w(px(44.)).text_right().child(format!("{value}%")))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                let Some(step) = arrow(event) else { return };
+                let next = |value: u8| value.saturating_add_signed(step).min(100);
+                this.choose(
+                    |l| match drag {
+                        Drag::Speed => l.speed = next(l.speed),
+                        _ => l.brightness = next(l.brightness),
+                    },
+                    cx,
+                );
+            }))
     }
 
     fn hue_bar(&self, color: Rgb, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -436,8 +496,8 @@ impl Main {
             div()
                 .flex_1()
                 .h_full()
-                .when(i == 0, |s| s.rounded_l(px(6.)))
-                .when(i == 5, |s| s.rounded_r(px(6.)))
+                .when(i == 0, |s| s.rounded_l(px(7.)))
+                .when(i == 5, |s| s.rounded_r(px(7.)))
                 .bg(linear_gradient(90., stop(i, 0.), stop(i + 1, 1.)))
         };
         div()
@@ -454,13 +514,13 @@ impl Main {
             .flex()
             .flex_1()
             .items_center()
-            .max_w(px(260.))
+            .max_w(px(330.))
             .h(thumb::SIZE)
             .rounded(px(10.))
             .bg(theme.surface)
             .focus_visible(focus_ring(theme))
             .child(crate::widgets::measure(self.sliders[Drag::Hue as usize].clone()))
-            .child(div().flex().w_full().h(px(12.)).children((0..6).map(part)))
+            .child(div().flex().w_full().h(px(14.)).children((0..6).map(part)))
             .child(
                 div().absolute().top_0().left_0().right(thumb::SIZE).h_full().child(
                     div()
@@ -500,11 +560,12 @@ impl Main {
             .flex_none()
             .items_center()
             .w(px(88.))
-            .h(px(32.))
+            .h(px(30.))
             .px(px(10.))
-            .rounded(px(5.))
-            .border_color(theme.text_muted)
-            .bg(theme.surface)
+            .rounded(px(8.))
+            .border_color(theme.fill)
+            .bg(theme.fill)
+            .font_weight(FontWeight::SEMIBOLD)
             .focus(|s| s.border_color(theme.accent))
             .child(text)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
@@ -513,8 +574,13 @@ impl Main {
     }
 }
 
-fn swatches(current: Rgb, theme: Theme, cx: &mut Context<Main>) -> Div {
-    div().flex().flex_none().gap(px(6.)).children(SWATCHES.map(|(value, name)| {
+/// A row that comes and goes, together with the line above it.
+pub fn line(id: &'static str, open: bool, row: Div, theme: Theme) -> Room {
+    room(id, open, row.border_t_1().border_color(theme.border), theme)
+}
+
+fn swatches(current: Rgb, size: f32, theme: Theme, cx: &mut Context<Main>) -> Div {
+    div().flex().flex_none().gap(px(4.)).children(SWATCHES.map(|(value, name)| {
         let color = Rgb((value >> 16) as u8, (value >> 8) as u8, value as u8);
         let selected = color == current;
         control(name, name.into(), theme)
@@ -522,16 +588,30 @@ fn swatches(current: Rgb, theme: Theme, cx: &mut Context<Main>) -> Div {
             .flex()
             .items_center()
             .justify_center()
-            .size(px(28.))
-            .rounded(px(5.))
-            .border_color(if selected { theme.text } else { theme.border })
-            .bg(solid(color))
-            .when(selected, |s| s.child(div().size(px(8.)).rounded(px(4.)).bg(gpui::black())))
+            .size(px(size))
+            .rounded(px(size / 2.))
+            .border_2()
+            .border_color(if selected { theme.accent } else { theme.surface })
+            .bg(theme.surface)
+            .child(touch(true, size / 2., theme))
+            .child(
+                div()
+                    .size(px(size - 8.))
+                    .rounded(px(size / 2. - 4.))
+                    .border_1()
+                    .border_color(theme.text_muted.opacity(0.35))
+                    .bg(solid(color)),
+            )
             .on_click(cx.listener(move |this, _, _, cx| this.choose(|l| l.color = color, cx)))
     }))
 }
 
-fn solid(color: Rgb) -> Hsla {
+/// The battery level is only for a device that tells it.
+pub fn is_available(effect: Effect, device: &DeviceState, lights: &Lights) -> bool {
+    lights.supported(effect).is_some() && (effect != Effect::Battery || device.level.is_some())
+}
+
+pub fn solid(color: Rgb) -> Hsla {
     let channel = |c: u8| f32::from(c) / 255.;
     Rgba { r: channel(color.0), g: channel(color.1), b: channel(color.2), a: 1. }.into()
 }

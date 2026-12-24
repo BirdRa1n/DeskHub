@@ -2,29 +2,34 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
     Bounds, Context, Div, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point,
     Role, SharedString, Stateful, div, prelude::*, px, relative,
 };
 use hub_core::{
-    CurvePoint, Fan, FanMode, FanReport, FanRule, FanState, HelperState, Sensor, percent_at,
+    CurvePoint, Design, Fan, FanMode, FanReport, FanRule, FanState, HelperState, Sensor, percent_at,
 };
 use hub_ipc::{Request, Response};
 
-use crate::curve::{self, Plot};
-use crate::device_page::arrow;
+use crate::curve::{self, Morph, Plot};
+use crate::device_page::{arrow, percent_text};
+use crate::motion::Folds;
+use crate::stage::{GAP, Scene, big, cell, column_row, gliding, grid, halves};
 use crate::theme::Theme;
 use crate::widgets::{
-    Slider, button, card, control, focus_ring, icon, measure, notice, option, quiet_button, slider,
+    Notice, Slider, Spot, button, caption, card, choices, control, focus_ring, fold, group, icon,
+    inked, measure, notices, option, quiet_button, room, segments, slider, small, touch,
 };
-use crate::{Drag, Main, Page, heading, muted, wording};
+use crate::{Drag, Main, Page, muted, wording};
 
 const EVERY: Duration = Duration::from_secs(2);
 /// While another window is in front.
 const SELDOM: Duration = Duration::from_secs(10);
 const POINT: f32 = 16.;
+const AUTOMATIC: &str = "The computer decides, as without this program.";
+const REFUSED: &str = "That was not saved. Try it again.";
 
 struct Shown {
     helper: HelperState,
@@ -48,6 +53,10 @@ pub struct FanEditor {
     moving: bool,
     plot: Rc<Cell<Bounds<Pixels>>>,
     refused: bool,
+    folds: Folds,
+    curve: Morph,
+    /// The fan that `curve` belongs to.
+    drawn: Option<String>,
 }
 
 impl FanEditor {
@@ -69,6 +78,15 @@ impl FanEditor {
 fn is_there(fan: &Fan, chosen: bool) -> bool {
     let quiet = matches!(fan.state, FanState::Auto | FanState::ReadOnly);
     chosen || !quiet || fan.rpm != Some(0) || fan.percent == Some(0)
+}
+
+/// Among the choices of `fan_modes`.
+fn mode_index(mode: &FanMode) -> usize {
+    match mode {
+        FanMode::Auto => 0,
+        FanMode::Fixed(_) => 1,
+        FanMode::Curve { .. } => 2,
+    }
 }
 
 impl Main {
@@ -101,6 +119,7 @@ impl Main {
                     };
                     if this.fans.changes == changes && answer.is_some() {
                         this.fans.shown = answer;
+                        this.settle_fan();
                         cx.notify();
                     }
                     Some(if this.active { EVERY } else { SELDOM })
@@ -164,7 +183,43 @@ impl Main {
         .detach();
     }
 
-    fn choose_fan(&mut self, change: impl FnOnce(&mut FanMode, u8), cx: &mut Context<Self>) {
+    fn is_open(&self, fan: &Fan) -> bool {
+        self.fans.open.as_deref() == Some(&fan.id)
+    }
+
+    /// Brings what moves here to this moment. Whether it still moves.
+    pub fn step_fans(&mut self, now: Instant, still: bool) -> bool {
+        let panel = self.design == Design::Panel;
+        if self.page != Page::Fans {
+            (self.fans.folds, self.fans.curve) = Default::default();
+            return false;
+        }
+        let open = self.fans.open.clone();
+        let line = open.as_ref().and_then(|id| match self.fans.rule(id) {
+            FanMode::Curve { points, .. } => {
+                Some(curve::outline(&points, self.fans.fan(id).map_or(0, |f| f.minimum)))
+            }
+            _ => None,
+        });
+        // In the Panel every fan has a picture of its own. A dragged point is where the mouse is.
+        let other = self.fans.drawn != open;
+        let at_once = self.fans.moving || (panel && other);
+        self.fans.drawn.clone_from(&open);
+        let curve = self.fans.curve.step(line, at_once, now, still);
+        let folds = self.fans.folds.step(open.as_deref().filter(|_| panel), now, still);
+        curve || folds
+    }
+
+    /// Only for the fan that is open. An editor that closes can still get a key.
+    fn choose_fan(
+        &mut self,
+        id: &str,
+        change: impl FnOnce(&mut FanMode, u8),
+        cx: &mut Context<Self>,
+    ) {
+        if self.fans.open.as_deref() != Some(id) {
+            return;
+        }
         self.change_fan(change, cx);
         self.save_fan(cx);
     }
@@ -203,7 +258,7 @@ impl Main {
         );
     }
 
-    fn nudge_point(&mut self, at: usize, event: &KeyDownEvent, cx: &mut Context<Self>) {
+    fn nudge_point(&mut self, id: &str, at: usize, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let (warmer, faster) = match event.keystroke.key.as_str() {
             "left" => (-1., 0.),
             "right" => (1., 0.),
@@ -212,6 +267,9 @@ impl Main {
             _ => return,
         };
         cx.stop_propagation();
+        if self.fans.open.as_deref() != Some(id) {
+            return;
+        }
         self.fans.selected = at;
         let Some(FanMode::Curve { points, .. }) =
             self.fans.open.as_ref().map(|id| self.fans.rule(id))
@@ -224,56 +282,65 @@ impl Main {
         self.save_fan(cx);
     }
 
+    /// Beside the title.
+    pub fn fans_state(&self, theme: Theme) -> Option<Div> {
+        let shown = self.fans.shown.as_ref()?;
+        let fine = wording::no_fans(&shown.helper).is_none();
+        fine.then(|| muted(wording::fans(&shown.report), theme).flex_none())
+    }
+
     pub fn fans_page(&self, theme: Theme, cx: &mut Context<Self>) -> Div {
-        let page = div().flex().flex_col().child(heading("Fans"));
+        let page = div().flex().flex_col();
         let Some(shown) = &self.fans.shown else {
             return page.child(muted("Reading the sensors.", theme));
         };
         if let Some(notice) = self.helper_notice(&shown.helper, theme, cx) {
-            let chosen = shown.rules.iter().filter(|r| r.mode != FanMode::Auto).count();
-            let kept = (chosen > 0).then(|| {
-                muted("Your choices are kept. Until then the computer runs all fans.", theme)
-            });
-            return page.child(div().h(px(12.))).child(notice).children(kept);
+            return page.child(notice.mt(px(12.)).mb(px(14.))).children(self.kept_choices(theme));
         }
         let report = &shown.report;
-        let (there, empty): (Vec<_>, Vec<_>) =
-            report.fans.iter().partition(|f| is_there(f, self.fans.rule(&f.id) != FanMode::Auto));
-        let title = |text: &'static str| {
-            div().mt(px(20.)).mb(px(8.)).font_weight(FontWeight::SEMIBOLD).child(text)
-        };
-        let hidden = match empty.len() {
-            0 => None,
-            1 => Some("1 connector without a fan is not shown.".into()),
-            n => Some(format!("{n} connectors without a fan are not shown.")),
-        };
-        let mut rows = Vec::new();
-        for fan in there {
-            let open = self.fans.open.as_deref() == Some(&fan.id);
-            rows.push(self.fan_row(fan, open, theme, cx));
-            if open {
-                rows.push(self.fan_editor(fan, &report.sensors, theme, cx));
-            }
-        }
-        page.child(muted(wording::fans(report), theme))
-            .when(matches!(shown.helper, HelperState::On { pawnio: false }), |s| {
-                s.child(div().h(px(12.))).child(notice(
-                    "fan.svg",
-                    "Only the graphics card is shown",
-                    "The motherboard and the processor need the PawnIO driver, from pawnio.eu.",
-                    false,
-                    theme,
-                ))
+        let (there, empty) = self.fans_there();
+        let rows: Vec<_> = there
+            .into_iter()
+            .map(|fan| {
+                let open = self.is_open(fan);
+                let folds = &self.fans.folds;
+                let part = folds.height(&fan.id).zip(folds.natural(&fan.id));
+                let editor = part.map(|(height, natural)| {
+                    let editor = self.fan_editor(fan, &report.sensors, theme, cx);
+                    let editor = div()
+                        .id(SharedString::from(format!("editor-{}", fan.id)))
+                        .child(editor)
+                        // One that closes must not change the fan that opens.
+                        .when(!open, |s| s.child(div().absolute().inset_0().occlude()));
+                    fold(Some(height), natural, editor)
+                });
+                self.fan_row(fan, open, theme, cx).children(editor).into_any_element()
             })
+            .collect();
+        page.child(notices("driver", needs_driver(&shown.helper), theme).above(12.).below(14.))
             .when(!report.sensors.is_empty(), |s| {
-                let sensors = report.sensors.iter().map(|sensor| sensor_card(sensor, theme));
-                s.child(title("Temperatures"))
-                    .child(div().flex().flex_wrap().gap(px(8.)).children(sensors))
+                let sensors = report.sensors.iter().enumerate();
+                let sensors = sensors.map(|(i, sensor)| {
+                    temperature(sensor, theme)
+                        .when(i > 0, |s| s.border_l_1().border_color(theme.border))
+                });
+                s.child(caption("Temperatures", theme)).child(card(theme).flex().children(sensors))
             })
-            .child(title("Speeds"))
-            .when(rows.is_empty(), |s| s.child(muted("No fans were found.", theme)))
-            .child(div().flex().flex_col().gap(px(3.)).children(rows))
-            .children(hidden.map(|text| muted(text, theme).mt(px(8.)).text_size(px(13.))))
+            .child(caption("Speeds", theme))
+            .child(if rows.is_empty() {
+                muted("No fans were found.", theme)
+            } else {
+                group(rows, theme)
+            })
+            .children(hidden(empty).map(|text| small(text, theme).mt(px(8.)).ml(px(4.))))
+    }
+
+    /// Without the helper nothing is lost.
+    fn kept_choices(&self, theme: Theme) -> Option<Div> {
+        let mut rules = self.fans.shown.iter().flat_map(|s| &s.rules);
+        rules
+            .any(|r| r.mode != FanMode::Auto)
+            .then(|| muted("Your choices are kept. Until then the computer runs all fans.", theme))
     }
 
     /// What is missing before anything can be shown.
@@ -296,7 +363,9 @@ impl Main {
             button("fans-helper", label, theme)
                 .on_click(cx.listener(|this, _, _, cx| this.change_helper(true, cx)))
         });
-        Some(notice("fan.svg", title, advice, alert, theme).children(install))
+        let (title, advice) = (title.into(), advice.into());
+        let notice = Notice { glyph: "fan.svg", title, advice, alert, act: None };
+        Some(notice.draw(theme).children(install))
     }
 
     fn fan_row(&self, fan: &Fan, open: bool, theme: Theme, cx: &mut Context<Self>) -> Div {
@@ -310,13 +379,14 @@ impl Main {
         let row = control(format!("fan-{id}"), label.into(), theme)
             .flex()
             .items_center()
-            .gap(px(18.))
-            .h(px(58.))
+            .gap(px(16.))
+            .h(px(60.))
             .px(px(18.))
             .bg(theme.surface)
-            .border_color(if open { theme.accent } else { theme.border })
-            .rounded(px(6.))
-            .child(icon("fan.svg", 24., theme.text_muted))
+            .border_color(gpui::transparent_black())
+            .rounded(px(13.))
+            .child(touch(!fixed, 13., theme))
+            .child(icon("fan.svg", 22., if open { theme.accent } else { theme.text_muted }))
             .child(
                 div()
                     .flex_1()
@@ -325,12 +395,7 @@ impl Main {
                         div().truncate().font_weight(FontWeight::SEMIBOLD).child(fan.name.clone()),
                     )
                     .child(
-                        div()
-                            .truncate()
-                            .text_size(px(13.))
-                            .line_height(px(18.))
-                            .text_color(if alert { theme.warning } else { theme.text_muted })
-                            .child(state),
+                        small(state, theme).truncate().when(alert, |s| s.text_color(theme.warning)),
                     ),
             )
             .child(div().flex_none().text_color(theme.text_muted).child(percent))
@@ -339,7 +404,7 @@ impl Main {
                     .flex_none()
                     .w(px(90.))
                     .text_right()
-                    .text_size(px(18.))
+                    .text_size(px(17.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(rpm),
             );
@@ -347,17 +412,197 @@ impl Main {
         let row = if fixed {
             row.role(Role::Group).cursor_default()
         } else {
-            row.aria_expanded(open).hover(|s| s.bg(theme.surface_hover)).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    let open = this.fans.open.as_ref() == Some(&id);
-                    this.close_fan();
-                    this.fans.selected = 0;
-                    this.fans.open = (!open).then(|| id.clone());
-                    cx.notify();
-                },
-            ))
+            row.aria_expanded(open).on_click(cx.listener(move |this, _, _, cx| {
+                let open = this.fans.open.as_ref() == Some(&id);
+                this.close_fan();
+                this.fans.selected = 0;
+                this.fans.open = (!open).then(|| id.clone());
+                cx.notify();
+            }))
         };
         div().child(row)
+    }
+
+    /// The Stage always has one fan open.
+    pub fn settle_fan(&mut self) {
+        if self.design != Design::Stage {
+            return;
+        }
+        let open = self.fans.open.as_deref().and_then(|id| self.fans.fan(id));
+        if open.is_none() {
+            self.close_fan();
+            self.fans.selected = 0;
+            self.fans.open = self.fans_there().0.first().map(|f| f.id.clone());
+        }
+    }
+
+    /// The fans, and how many connectors have none.
+    fn fans_there(&self) -> (Vec<&Fan>, usize) {
+        let all = self.fans.shown.as_ref().map_or(&[][..], |s| &s.report.fans);
+        let (there, empty): (Vec<_>, Vec<_>) =
+            all.iter().partition(|f| is_there(f, self.fans.rule(&f.id) != FanMode::Auto));
+        (there, empty.len())
+    }
+
+    /// One fan in the Stage, with the others below.
+    pub fn fan_scene(&self, theme: Theme, cx: &mut Context<Self>) -> Scene {
+        let bare = |body| Scene { title: "Fans".into(), beside: None, body, film: None };
+        let Some(shown) = &self.fans.shown else {
+            return bare(muted("Reading the sensors.", theme));
+        };
+        if let Some(notice) = self.helper_notice(&shown.helper, theme, cx) {
+            return bare(
+                div().max_w(px(640.)).child(notice.mb(px(14.))).children(self.kept_choices(theme)),
+            );
+        }
+        let sensors = &shown.report.sensors[..];
+        let open = self.fans.open.as_deref().and_then(|id| self.fans.fan(id));
+        let Some(fan) = open else {
+            return bare(muted("No fans were found.", theme));
+        };
+        let mode = self.fans.rule(&fan.id);
+        let (state, alert) = wording::fan(fan, &mode, sensors);
+        let rpm = fan.rpm.map_or("--".into(), |rpm| format!("{rpm} rpm"));
+        let percent = fan.percent.map(|percent| format!(", at {percent}%")).unwrap_or_default();
+        let follows = match &mode {
+            FanMode::Curve { sensor, .. } => sensor,
+            _ => &fan.guard,
+        };
+        let sensor = sensors.iter().find(|s| s.id == *follows);
+        let celsius = sensor.and_then(|s| s.celsius).map(|c| big(format!("{c} °C")));
+        let fixed = fan.state == FanState::ReadOnly;
+        let column = div()
+            .child(
+                div()
+                    .children(celsius)
+                    .child(
+                        div()
+                            .text_size(px(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(format!("{rpm}{percent}")),
+                    )
+                    .child(small(state, theme).when(alert, |s| s.text_color(theme.warning))),
+            )
+            .child(notices("driver", needs_driver(&shown.helper), theme).gap(GAP))
+            .when(!fixed, |s| {
+                s.child(grid(
+                    3,
+                    "modes",
+                    Some(mode_index(&mode)),
+                    self.fan_modes(fan, theme, cx).map(|m| m.px_0()),
+                    theme,
+                ))
+            });
+        // Without the axis and the line below it.
+        let height = self.stage_room().1 - 58.;
+        let (left, column) = match &mode {
+            FanMode::Curve { sensor: chosen, points } => {
+                let left = self.curve_view(fan, sensor, points, height, theme, cx);
+                let follow = self.sensor_choices(fan, chosen, sensors, theme, cx);
+                let column = column
+                    .child(small("By the temperature of", theme).mb(px(-8.)))
+                    .child(choices(
+                        div().flex().flex_wrap().gap(px(6.)),
+                        "sensors",
+                        sensors.iter().position(|s| s.id == *chosen),
+                        follow,
+                        10.,
+                        theme,
+                    ))
+                    .child(small(self.curve_text(fan, sensor, points), theme))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(6.))
+                            .children(Self::point_buttons(fan, points, theme, cx)),
+                    );
+                (left, column)
+            }
+            _ => {
+                let number = fan.rpm.map_or("--".into(), |rpm| rpm.to_string());
+                let left = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(36.))
+                    .h(px(height))
+                    .child(icon("fan.svg", height * 0.6, theme.text))
+                    .child(div().child(big(number)).child("rpm"));
+                let column = match mode {
+                    FanMode::Fixed(percent) => column.child(column_row(
+                        "Speed",
+                        self.fixed_slider(fan, percent, theme, cx),
+                        percent_text(percent),
+                    )),
+                    _ if fixed => column,
+                    _ => column.child(muted(AUTOMATIC, theme)),
+                };
+                (left, column)
+            }
+        };
+        let limits =
+            (mode != FanMode::Auto).then(|| small(wording::fan_limits(fan, sensors), theme));
+        let refused = div().font_weight(FontWeight::BOLD).child(REFUSED);
+        let refused = room("refused", self.fans.refused, refused, theme).gap(GAP);
+        let (there, empty) = self.fans_there();
+        let status = [Some(wording::fans(&shown.report).to_owned()), hidden(empty)];
+        let left = div().child(left).child(
+            small(status.into_iter().flatten().collect::<Vec<_>>().join(" "), theme).mt(px(12.)),
+        );
+        let mut cells = Vec::new();
+        let spot = Spot::default();
+        for other in there {
+            let selected = other.id == fan.id;
+            let rpm = other.rpm.map_or("--".into(), |rpm| format!("{rpm} rpm"));
+            let label = format!("{}, {rpm}", other.name);
+            let id = other.id.clone();
+            let cell = cell(format!("fan-{id}"), label.clone(), selected, theme);
+            cells.push(
+                gliding(cell, selected, &spot, theme)
+                    .child(inked(selected, theme, move |s, ink, _| {
+                        s.flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(8.))
+                            .w_full()
+                            .child(icon("fan.svg", 30., ink))
+                            .child(div().max_w_full().truncate().child(label))
+                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.close_fan();
+                        this.fans.selected = 0;
+                        this.fans.open = Some(id.clone());
+                        cx.notify();
+                    })),
+            );
+        }
+        let gauges = div().flex().justify_end().gap(px(24.)).children(sensors.iter().map(gauge));
+        Scene {
+            title: fan.name.clone().into(),
+            beside: Some((sensors.len() as f32 * 110., gauges.into_any_element())),
+            body: halves(left, 0., column.children(limits).child(refused)),
+            film: Some(self.film(cells, Some((fan.id.clone(), spot)), None, theme)),
+        }
+    }
+
+    fn fan_modes(&self, fan: &Fan, theme: Theme, cx: &mut Context<Self>) -> [Stateful<Div>; 3] {
+        let mode = self.fans.rule(&fan.id);
+        let now = fan.percent.filter(|p| *p > 0).unwrap_or(50).max(fan.minimum);
+        let guard = fan.guard.clone();
+        let id = fan.id.clone();
+        let modes = [
+            ("Automatic", matches!(mode, FanMode::Auto), FanMode::Auto),
+            ("Fixed speed", matches!(mode, FanMode::Fixed(_)), FanMode::Fixed(now)),
+            ("Curve", matches!(mode, FanMode::Curve { .. }), FanMode::curve(&guard)),
+        ];
+        modes.map(|(label, selected, start)| {
+            let id = id.clone();
+            option(label, selected, theme).on_click(cx.listener(move |this, _, _, cx| {
+                if !selected {
+                    this.fans.selected = 0;
+                    this.choose_fan(&id, |mode, _| mode.clone_from(&start), cx);
+                }
+            }))
+        })
     }
 
     fn fan_editor(
@@ -368,49 +613,55 @@ impl Main {
         cx: &mut Context<Self>,
     ) -> Div {
         let mode = self.fans.rule(&fan.id);
-        let now = fan.percent.filter(|p| *p > 0).unwrap_or(50).max(fan.minimum);
-        let guard = fan.guard.clone();
-        let modes = [
-            ("Automatic", matches!(mode, FanMode::Auto), FanMode::Auto),
-            ("Fixed speed", matches!(mode, FanMode::Fixed(_)), FanMode::Fixed(now)),
-            ("Curve", matches!(mode, FanMode::Curve { .. }), FanMode::curve(&guard)),
-        ];
-        let modes = modes.map(|(label, selected, start)| {
-            option(label, selected, theme).on_click(cx.listener(move |this, _, _, cx| {
-                if !selected {
-                    this.fans.selected = 0;
-                    this.choose_fan(|mode, _| mode.clone_from(&start), cx);
-                }
-            }))
-        });
+        let modes = self.fan_modes(fan, theme, cx);
+        let refused = div().text_color(theme.warning).child(REFUSED);
         let body = match &mode {
-            FanMode::Auto => {
-                div().child(muted("The computer decides, as without this program.", theme))
-            }
-            FanMode::Fixed(percent) => self.fixed_speed(*percent, fan.minimum, theme, cx),
+            FanMode::Auto => div().child(muted(AUTOMATIC, theme)),
+            FanMode::Fixed(percent) => self.fixed_speed(fan, *percent, theme, cx),
             FanMode::Curve { sensor, points } => {
                 self.curve_editor(fan, sensor, points, sensors, theme, cx)
             }
         };
-        let limits = (mode != FanMode::Auto).then(|| {
-            muted(wording::fan_limits(fan, sensors), theme).text_size(px(13.)).line_height(px(18.))
-        });
-        card(theme)
+        let limits =
+            (mode != FanMode::Auto).then(|| small(wording::fan_limits(fan, sensors), theme));
+        div()
             .flex()
             .flex_col()
-            .gap(px(14.))
-            .p(px(18.))
-            .child(div().flex().gap(px(2.)).children(modes))
+            .gap(px(12.))
+            .px(px(18.))
+            .pt(px(2.))
+            .pb(px(16.))
+            .child(div().flex().child(segments("modes", Some(mode_index(&mode)), modes, theme)))
             .child(body)
             .children(limits)
-            .when(self.fans.refused, |s| {
-                s.child(div().text_color(theme.warning).child("That was not saved. Try it again."))
-            })
+            .child(room("refused", self.fans.refused, refused, theme).gap(12.))
     }
 
-    fn fixed_speed(&self, percent: u8, minimum: u8, theme: Theme, cx: &mut Context<Self>) -> Div {
+    fn fixed_speed(&self, fan: &Fan, percent: u8, theme: Theme, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(14.))
+            .child(self.fixed_slider(fan, percent, theme, cx))
+            .child(percent_text(percent))
+    }
+
+    fn fixed_slider(
+        &self,
+        fan: &Fan,
+        percent: u8,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let (id, minimum) = (fan.id.clone(), fan.minimum);
+        // The mouse is only for the editor that is open.
+        let area = if self.is_open(fan) {
+            self.sliders[Drag::Fan as usize].clone()
+        } else {
+            Rc::default()
+        };
         let track = Slider { label: "Speed", value: percent, min: 0, max: 100 };
-        let slider = slider(track, self.sliders[Drag::Fan as usize].clone(), theme)
+        slider(track, area, theme)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, _, cx| {
@@ -420,15 +671,9 @@ impl Main {
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                 if let Some(step) = arrow(event) {
                     let percent = percent.saturating_add_signed(step).clamp(minimum, 100);
-                    this.choose_fan(|mode, _| *mode = FanMode::Fixed(percent), cx);
+                    this.choose_fan(&id, |mode, _| *mode = FanMode::Fixed(percent), cx);
                 }
-            }));
-        div()
-            .flex()
-            .items_center()
-            .gap(px(14.))
-            .child(slider)
-            .child(div().w(px(44.)).text_right().child(format!("{percent}%")))
+            }))
     }
 
     fn curve_editor(
@@ -440,64 +685,87 @@ impl Main {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Div {
-        let choices: Vec<_> = sensors
-            .iter()
-            .map(|sensor| {
-                let id = sensor.id.clone();
-                let label = SharedString::from(sensor.name.clone());
-                let selected = sensor.id == chosen;
-                control(format!("curve-{id}"), label.clone(), theme)
-                    .aria_selected(selected)
+        let sensor = sensors.iter().find(|s| s.id == chosen);
+        let choices = self.sensor_choices(fan, chosen, sensors, theme, cx);
+        let at = sensors.iter().position(|s| s.id == chosen);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(small("By the temperature of", theme))
+                    .child(segments("sensors", at, choices, theme)),
+            )
+            .child(self.curve_view(fan, sensor, points, 184., theme, cx))
+            .child(
+                div()
                     .flex()
                     .items_center()
-                    .h(px(32.))
-                    .px(px(12.))
-                    .rounded(px(5.))
-                    .bg(if selected { theme.accent_subtle } else { theme.surface })
-                    .border_color(gpui::transparent_black())
-                    .when(selected, |s| s.font_weight(FontWeight::SEMIBOLD))
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.choose_fan(
-                            |mode, _| {
-                                if let FanMode::Curve { sensor, .. } = mode {
-                                    sensor.clone_from(&id);
-                                }
-                            },
-                            cx,
-                        );
-                    }))
-            })
-            .collect();
-        let sensor = sensors.iter().find(|s| s.id == chosen);
-        let now = sensor.and_then(|s| s.celsius);
-        let plot = Plot {
-            points: points.into(),
-            minimum: fan.minimum,
-            limit: sensor.and_then(|s| s.limit),
-            now,
-            theme,
+                    .gap(px(8.))
+                    .child(div().flex_1().min_w_0().child(self.curve_text(fan, sensor, points)))
+                    .children(Self::point_buttons(fan, points, theme, cx)),
+            )
+    }
+
+    /// Which temperature a curve follows.
+    fn sensor_choices(
+        &self,
+        fan: &Fan,
+        chosen: &str,
+        sensors: &[Sensor],
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        let choice = |sensor: &Sensor| {
+            let (fan, id) = (fan.id.clone(), sensor.id.clone());
+            let selected = sensor.id == chosen;
+            option(sensor.name.clone(), selected, theme).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.choose_fan(
+                        &fan,
+                        |mode, _| {
+                            if let FanMode::Curve { sensor, .. } = mode {
+                                sensor.clone_from(&id);
+                            }
+                        },
+                        cx,
+                    );
+                },
+            ))
         };
-        let handles: Vec<_> = points
-            .iter()
-            .enumerate()
-            .map(|(at, point)| self.curve_point(at, *point, fan.minimum, theme, cx))
-            .collect();
+        sensors.iter().map(choice).collect()
+    }
+
+    /// The selected point, and what the curve asks for now.
+    fn curve_text(&self, fan: &Fan, sensor: Option<&Sensor>, points: &[CurvePoint]) -> String {
         let speed = |percent: u8| percent.max(fan.minimum);
         let selected = points
             .get(self.fans.selected)
             .map(|p| format!("Selected point: {}% at {} °C.", speed(p.percent), p.celsius));
-        let current = now.map(|celsius| {
+        let current = sensor.and_then(|s| s.celsius).map(|celsius| {
             format!("Now {celsius} °C, for {}%.", speed(percent_at(points, celsius.into())))
         });
-        let text: Vec<_> = selected.into_iter().chain(current).collect();
-        let axis = |text: String| {
-            div().text_size(px(12.)).line_height(px(16.)).text_color(theme.text_muted).child(text)
-        };
+        selected.into_iter().chain(current).collect::<Vec<_>>().join(" ")
+    }
+
+    /// As far as the number of points allows them.
+    fn point_buttons(
+        fan: &Fan,
+        points: &[CurvePoint],
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        let id = fan.id.clone();
         let add = quiet_button("add-point", "Add point", theme).on_click(cx.listener(
-            |this, _, _, cx| {
+            move |this, _, _, cx| {
                 let mut new = None;
                 this.choose_fan(
+                    &id,
                     |mode, _| {
                         if let FanMode::Curve { points, .. } = mode {
                             new = curve::add_point(points);
@@ -508,10 +776,12 @@ impl Main {
                 this.fans.selected = new.unwrap_or(this.fans.selected);
             },
         ));
+        let id = fan.id.clone();
         let remove = quiet_button("remove-point", "Remove point", theme).on_click(cx.listener(
-            |this, _, _, cx| {
+            move |this, _, _, cx| {
                 let at = this.fans.selected;
                 this.choose_fan(
+                    &id,
                     |mode, _| {
                         if let FanMode::Curve { points, .. } = mode
                             && points.len() > 2
@@ -525,19 +795,45 @@ impl Main {
                 this.fans.selected = at.saturating_sub(1);
             },
         ));
+        let add = (points.len() < FanMode::MAX_POINTS).then_some(add);
+        let remove = (points.len() > 2).then_some(remove);
+        add.into_iter().chain(remove).collect()
+    }
+
+    /// The curve with its points and both axes.
+    fn curve_view(
+        &self,
+        fan: &Fan,
+        sensor: Option<&Sensor>,
+        points: &[CurvePoint],
+        height: f32,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let open = self.is_open(fan);
+        let line =
+            if open { self.fans.curve.outline() } else { curve::outline(points, fan.minimum) };
+        let speeds: Vec<_> =
+            points.iter().map(|p| curve::speed_at(&line, p.celsius.into())).collect();
+        let plot = Plot {
+            line,
+            minimum: fan.minimum,
+            limit: sensor.and_then(|s| s.limit),
+            now: sensor.and_then(|s| s.celsius),
+            theme,
+        };
+        let handles: Vec<_> = points
+            .iter()
+            .enumerate()
+            .map(|(at, point)| self.curve_point(fan, at, *point, speeds[at], theme, cx))
+            .collect();
+        let axis = |text: String| {
+            div().text_size(px(12.)).line_height(px(16.)).text_color(theme.text_muted).child(text)
+        };
         div()
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(2.))
-                    .child(muted("By the temperature of", theme).mr(px(8.)))
-                    .children(choices),
-            )
             .child(
                 div()
                     .flex()
@@ -547,7 +843,7 @@ impl Main {
                             .flex()
                             .flex_col()
                             .justify_between()
-                            .h(px(200.))
+                            .h(px(height + 16.))
                             .my(px(-8.))
                             .children(["100%", "50%", "0%"].map(|t| axis(t.into()).text_right())),
                     )
@@ -555,8 +851,8 @@ impl Main {
                         div()
                             .relative()
                             .flex_1()
-                            .h(px(184.))
-                            .child(measure(self.fans.plot.clone()))
+                            .h(px(height))
+                            .when(open, |s| s.child(measure(self.fans.plot.clone())))
                             .child(div().absolute().inset_0().child(plot.element().size_full()))
                             .children(handles),
                     ),
@@ -566,26 +862,19 @@ impl Main {
                     [0, 20, 40, 60, 80, 100].map(|celsius| axis(format!("{celsius} °C"))),
                 ),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(div().flex_1().min_w_0().child(text.join(" ")))
-                    .when(points.len() < FanMode::MAX_POINTS, |s| s.child(add))
-                    .when(points.len() > 2, |s| s.child(remove)),
-            )
     }
 
     fn curve_point(
         &self,
+        fan: &Fan,
         at: usize,
         p: CurvePoint,
-        minimum: u8,
+        // Where the line is now, on its way to the speed of the point.
+        drawn: f32,
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let percent = p.percent.max(minimum);
+        let (id, percent) = (fan.id.clone(), p.percent.max(fan.minimum));
         let label =
             format!("Point {}: {percent}% at {} °C. Arrow keys move it.", at + 1, p.celsius);
         let selected = at == self.fans.selected;
@@ -598,7 +887,7 @@ impl Main {
             .tab_stop(true)
             .absolute()
             .left(relative(f32::from(p.celsius) / f32::from(FanMode::MAX_CELSIUS)))
-            .top(relative(1. - f32::from(percent) / 100.))
+            .top(relative(1. - drawn / 100.))
             .ml(px(-POINT / 2.))
             .mt(px(-POINT / 2.))
             .size(px(POINT))
@@ -617,27 +906,74 @@ impl Main {
                 }),
             )
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                this.nudge_point(at, event, cx);
+                this.nudge_point(&id, at, event, cx);
             }))
     }
 }
 
-fn sensor_card(sensor: &Sensor, theme: Theme) -> Div {
+fn needs_driver(helper: &HelperState) -> Option<Notice> {
+    matches!(helper, HelperState::On { pawnio: false }).then(|| Notice {
+        glyph: "fan.svg",
+        title: "Only the graphics card is shown".into(),
+        advice: "The motherboard and the processor need the PawnIO driver, from pawnio.eu.".into(),
+        alert: false,
+        act: None,
+    })
+}
+
+/// Says that connectors were left out.
+fn hidden(connectors: usize) -> Option<String> {
+    match connectors {
+        0 => None,
+        1 => Some("1 connector without a fan is not shown.".into()),
+        n => Some(format!("{n} connectors without a fan are not shown.")),
+    }
+}
+
+/// A temperature beside the title of the Stage.
+fn gauge(sensor: &Sensor) -> Div {
+    div().min_w_0().text_size(px(13.)).child(div().truncate().child(sensor.name.clone())).child(
+        div()
+            .text_size(px(20.))
+            .line_height(px(26.))
+            .font_weight(FontWeight::BOLD)
+            .child(sensor.celsius.map_or("--".into(), |c| format!("{c} °C"))),
+    )
+}
+
+fn temperature(sensor: &Sensor, theme: Theme) -> Div {
     let celsius = sensor.celsius.map_or("--".into(), |celsius| format!("{celsius} °C"));
     let hot = sensor.celsius.zip(sensor.limit).is_some_and(|(celsius, limit)| celsius >= limit);
-    card(theme)
-        .min_w(px(170.))
+    let limit = sensor.limit.map_or("No limit set".into(), |l| format!("Full speed from {l} °C"));
+    div()
+        .flex_1()
+        .min_w_0()
         .px(px(18.))
-        .py(px(12.))
+        .py(px(11.))
         .child(
             div()
-                .text_size(px(24.))
-                .line_height(px(30.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .when(hot, |s| s.text_color(theme.warning))
-                .child(celsius),
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(sensor.name.clone()),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(20.))
+                        .line_height(px(26.))
+                        .font_weight(FontWeight::BOLD)
+                        .when(hot, |s| s.text_color(theme.warning))
+                        .child(celsius),
+                ),
         )
-        .child(muted(sensor.name.clone(), theme).text_size(px(13.)).line_height(px(18.)))
+        .child(small(limit, theme).truncate())
 }
 
 #[cfg(test)]

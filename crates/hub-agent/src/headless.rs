@@ -55,6 +55,9 @@ pub fn notify(title: &str, text: &str, _warning: bool) {
     eprintln!("{title}: {text}");
 }
 
+/// There is no icon to click on.
+pub fn panel_when(_: impl Fn() -> bool + Send + Sync + 'static) {}
+
 /// Not watched yet: effects keep moving while the screen is locked.
 pub fn watch_lock(_: impl Fn(bool) + Send + Sync + 'static) {}
 

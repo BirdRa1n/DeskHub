@@ -5,6 +5,7 @@ use std::io::{self, Read, Write};
 
 pub mod helper;
 pub mod usb;
+pub mod window;
 
 use anyhow::{Context, Result, bail};
 use hub_core::{

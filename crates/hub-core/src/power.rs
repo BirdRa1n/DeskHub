@@ -34,6 +34,30 @@ pub struct Power {
     pub full_at: Option<u64>,
 }
 
+/// The colors of the window. Each has a light and a dark form.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Palette {
+    #[default]
+    Graphite,
+    Cobalt,
+    Plum,
+    Moss,
+}
+
+impl Palette {
+    pub const ALL: [Self; 4] = [Self::Graphite, Self::Cobalt, Self::Plum, Self::Moss];
+}
+
+/// How the window is laid out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Design {
+    /// Every device in one list, with a sidebar.
+    #[default]
+    Panel,
+    /// One device at a time, filling the window.
+    Stage,
+}
+
 /// Choices that concern the whole program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -47,6 +71,10 @@ pub struct Settings {
     pub update_search: bool,
     /// Also install them, while the window is closed. Only after the user chose it.
     pub update_install: bool,
+    pub palette: Palette,
+    pub design: Design,
+    /// A click on the tray icon opens a small panel.
+    pub tray_panel: bool,
 }
 
 impl Settings {
@@ -62,6 +90,9 @@ impl Default for Settings {
             notify_early: true,
             update_search: true,
             update_install: false,
+            palette: Palette::default(),
+            design: Design::default(),
+            tray_panel: false,
         }
     }
 }

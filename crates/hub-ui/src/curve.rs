@@ -1,8 +1,11 @@
 //! The curve of a fan: how its points move, and how it is drawn.
 
+use std::time::Instant;
+
 use gpui::{Bounds, Canvas, PathBuilder, Pixels, canvas, fill, point, px, size};
 use hub_core::{CurvePoint, FanMode, percent_at};
 
+use crate::motion::{Motion, between};
 use crate::theme::Theme;
 
 /// Closer points could not be told apart.
@@ -37,8 +40,90 @@ pub fn add_point(points: &mut Vec<CurvePoint>) -> Option<usize> {
     Some(at)
 }
 
+/// The line of a curve over all temperatures: how warm, and how fast.
+pub type Outline = Vec<(f32, f32)>;
+
+pub fn outline(points: &[CurvePoint], minimum: u8) -> Outline {
+    let place = |p: &CurvePoint| (f32::from(p.celsius), f32::from(p.percent.max(minimum)));
+    let (Some(first), Some(last)) = (points.first().map(place), points.last().map(place)) else {
+        return Vec::new();
+    };
+    let mut line = Vec::with_capacity(points.len() + 2);
+    line.push((0., first.1));
+    line.extend(points.iter().map(place));
+    line.push((FanMode::MAX_CELSIUS.into(), last.1));
+    line.dedup_by_key(|p| p.0);
+    line
+}
+
+/// The speed that a line has at a temperature.
+pub fn speed_at(line: &[(f32, f32)], celsius: f32) -> f32 {
+    let next = line.partition_point(|p| p.0 < celsius);
+    match (next.checked_sub(1).and_then(|n| line.get(n)), line.get(next)) {
+        (Some(a), Some(b)) => between(a.1, b.1, (celsius - a.0) / (b.0 - a.0)),
+        (Some(end), None) | (None, Some(end)) => end.1,
+        (None, None) => 0.,
+    }
+}
+
+/// The line as it is drawn, on its way from one curve to another one.
+pub struct Morph {
+    from: Outline,
+    to: Outline,
+    share: Motion,
+}
+
+impl Default for Morph {
+    fn default() -> Self {
+        Self { from: Vec::new(), to: Vec::new(), share: Motion::at(1.) }
+    }
+}
+
+impl Morph {
+    /// Whether it still moves. With `at_once` the line does not wait.
+    pub fn step(
+        &mut self,
+        line: Option<Outline>,
+        at_once: bool,
+        now: Instant,
+        still: bool,
+    ) -> bool {
+        let Some(line) = line else {
+            *self = Self::default();
+            return false;
+        };
+        if self.to.is_empty() || (at_once && self.to != line) {
+            *self = Self { to: line, ..Self::default() };
+        } else if self.to != line {
+            self.from = self.outline();
+            self.to = line;
+            self.share = Motion::at(0.);
+            self.share.go(1., now);
+        }
+        self.share.step(now, still)
+    }
+
+    pub fn at(&self, celsius: f32) -> f32 {
+        let to = speed_at(&self.to, celsius);
+        match self.share.value() {
+            1. => to,
+            share => between(speed_at(&self.from, celsius), to, share),
+        }
+    }
+
+    pub fn outline(&self) -> Outline {
+        if self.share.value() == 1. {
+            return self.to.clone();
+        }
+        let mut corners: Vec<f32> = self.from.iter().chain(&self.to).map(|p| p.0).collect();
+        corners.sort_by(f32::total_cmp);
+        corners.dedup();
+        corners.into_iter().map(|celsius| (celsius, self.at(celsius))).collect()
+    }
+}
+
 pub struct Plot {
-    pub points: Vec<CurvePoint>,
+    pub line: Outline,
     pub minimum: u8,
     /// From here on every fan runs at full speed.
     pub limit: Option<u8>,
@@ -64,6 +149,17 @@ impl Plot {
             let line = Bounds::new(point(b.left(), y), size(b.size.width, px(1.)));
             window.paint_quad(fill(line, self.theme.border));
         }
+        let line: Vec<_> = self.line.iter().map(|p| place(p.0, p.1)).collect();
+        if !line.is_empty() {
+            let mut area = PathBuilder::fill();
+            area.move_to(place(0., 0.));
+            line.iter().for_each(|p| area.line_to(*p));
+            area.line_to(place(100., 0.));
+            area.close();
+            if let Ok(area) = area.build() {
+                window.paint_path(area, self.theme.accent.opacity(0.12));
+            }
+        }
         let mut stroke = |points: &[gpui::Point<Pixels>], width, dash: &[Pixels], color| {
             let mut path = PathBuilder::stroke(px(width));
             if !dash.is_empty() {
@@ -82,21 +178,21 @@ impl Plot {
             let line = [place(limit.into(), 0.), place(limit.into(), 100.)];
             stroke(&line, 1.5, &[px(4.), px(4.)], self.theme.warning);
         }
-        let (Some(first), Some(last)) = (self.points.first(), self.points.last()) else { return };
-        let speed = |p: &CurvePoint| f32::from(p.percent.max(self.minimum));
-        let mut line = vec![place(0., speed(first))];
-        line.extend(self.points.iter().map(|p| place(p.celsius.into(), speed(p))));
-        line.push(place(100., speed(last)));
-        stroke(&line, 2., &[], self.theme.accent);
+        if line.is_empty() {
+            return;
+        }
+        stroke(&line, 2.5, &[], self.theme.accent);
         if let Some(now) = self.now.map(f32::from) {
-            let percent = percent_at(&self.points, now).max(self.minimum);
-            stroke(&[place(now, 0.), place(now, percent.into())], 1., &[], self.theme.text_muted);
+            let percent = speed_at(&self.line, now);
+            stroke(&[place(now, 0.), place(now, percent)], 1., &[], self.theme.text_muted);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     fn points() -> Vec<CurvePoint> {
@@ -123,6 +219,44 @@ mod tests {
         assert_eq!(points[1], CurvePoint { celsius: 55, percent: 42 });
         move_point(&mut points, 9, 1., 1., 30);
         check(&points);
+    }
+
+    #[test]
+    fn a_curve_goes_over_to_another_one() {
+        let mut now = Instant::now();
+        let step = Duration::from_millis(16);
+        let point = |(celsius, percent)| CurvePoint { celsius, percent };
+        let low = outline(&[(40, 20), (60, 40)].map(point), 30);
+        assert_eq!(
+            low,
+            [(0., 30.), (40., 30.), (60., 40.), (100., 40.)],
+            "never below the minimum"
+        );
+        let high = outline(&[(50, 80), (90, 100)].map(point), 30);
+        let mut morph = Morph::default();
+        assert!(
+            !morph.step(Some(low.clone()), false, now, false),
+            "the first one is there at once"
+        );
+        assert_eq!(morph.outline(), low);
+        assert!(morph.step(Some(high.clone()), false, now, false));
+        assert_eq!(morph.at(50.), 35., "begins on the line before");
+        for _ in 0..6 {
+            now += step;
+            morph.step(Some(high.clone()), false, now, false);
+        }
+        let there = morph.at(50.);
+        assert!(there > 40. && there < 80., "{there}");
+        assert!(morph.outline().windows(2).all(|p| p[0].0 < p[1].0));
+        while morph.step(Some(high.clone()), false, now, false) {
+            now += step;
+        }
+        assert_eq!(morph.outline(), high);
+        assert!(!morph.step(Some(low.clone()), true, now, false), "a dragged point is not late");
+        assert_eq!(morph.outline(), low);
+        morph.step(None, false, now, false);
+        assert!(!morph.step(Some(high.clone()), false, now, false), "nothing was there before");
+        assert_eq!(morph.outline(), high);
     }
 
     #[test]

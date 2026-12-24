@@ -101,7 +101,7 @@ These are the target; phase 0 implements only part of them.
 
 - HID: the `hidapi` crate behind the `HidTransport` trait. The trait also allows a simulated transport in tests and our own Win32 backend if read-only or zero-access opens are missing.
 - Bluetooth: Windows APIs through `windows`; `bluer` on Linux; `btleplug` for BLE.
-- Tray: `tray-icon`, in the agent. History and settings: plain files, see [stored data](#stored-data).
+- Tray: `tray-icon`, in the agent. The panel beside the clock is a second window of `hub-ui`, see [the window process](#the-window-process). History and settings: plain files, see [stored data](#stored-data).
 - IPC: named pipe / Unix socket, reachable by the current user only, with no network port.
 - UI: `gpui` 0.3 and `gpui-component` 1.1 (both Apache-2.0), with pinned versions. GPUI is still pre-1.0, so `hub-ui` holds no business logic.
 
@@ -119,12 +119,21 @@ One thread in the agent (`monitor.rs`) finds devices, reads them and sleeps in b
 - "No reading" appears only after 3 misses. The last level is kept with its time, also across restarts.
 - Clients ask for the snapshot after the revision they have, and the agent answers when it changes. Nobody polls.
 
+### The window process
+
+`hub-ui` draws the window and the tray panel in one process, which ends with the last of them.
+
+- The agent starts it with `--commands` and writes one word per line to its input: `window` or `panel` (`hub-ipc/src/window.rs`). No other program can write there. Without that option it opens the window.
+- A click on the tray icon asks for the panel, when that is turned on. A double click always asks for the window. Windows reports the first click of a double click too, so the panel can show for a moment before the window.
+- The panel closes when it loses the focus, with Escape, with another click on the icon and when the agent ends. The click that takes the focus away does not open it again.
+- The agent installs an update only while neither of them is open.
+
 ### Stored data
 
 The agent writes to `%LOCALAPPDATA%\deskhub` (`~/.local/state` on Linux, `Application Support` on macOS), or to `HUB_DATA_DIR` when set. A `batteryhub` folder from before the name changed is moved at the first start.
 
 - `devices.json`: last level, alert rule, chosen lights and what was learned about the battery of each device.
-- `settings.json`: which notifications are shown, and whether updates are searched and installed. The start with Windows is only in the registry.
+- `settings.json`: which notifications are shown, whether updates are searched and installed, the design and the colors of the window, and whether a click on the tray icon opens the small panel. The start with Windows is only in the registry.
 - `desk.json`: places of the devices, the effect for all of them and the profiles.
 - `fans.json`: the fans that the user controls, with their speed or curve. All others are left to the computer.
 - `update.json`: the last version that was announced and the last one that was tried. `update.log` is from the installer, and `updates/` has the download until the next search.
@@ -221,7 +230,7 @@ See [fans.md](protocols/fans.md) for the hardware and what happens when somethin
 
 - The helper follows the temperatures and sets the speeds. The agent only keeps the choices of the user and repeats all of them every 10 seconds. That is also the sign of life without which the helper gives the fans back.
 - Without a choice the agent sends nothing and the helper is not started.
-- Speeds and temperatures are read only while the fans page is open, every 2 seconds, or every 10 when another window is in front. They are not part of the snapshot, so other clients do not wake up for them.
+- Speeds and temperatures are read only while the fans page is open, every 2 seconds, or every 10 when another window is in front. The tray panel reads them every 2 seconds too, as it closes when it is not in front. They are not part of the snapshot, so other clients do not wake up for them.
 - When two users are signed in and both chose speeds, the last one to repeat them wins. Meant for one user at a time.
 
 ### Hardware safety

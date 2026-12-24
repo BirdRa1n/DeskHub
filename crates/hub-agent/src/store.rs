@@ -539,7 +539,7 @@ fn named_dir(base: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use hub_core::{BatteryReading, DeviceKind, Link, Outcome};
+    use hub_core::{BatteryReading, Design, DeviceKind, Link, Outcome, Palette};
 
     use super::*;
 
@@ -673,6 +673,20 @@ mod tests {
         let mut store = Store::in_memory();
         store.set_settings(Settings { notify: false, ..Default::default() });
         assert_eq!(feed(&mut store, 5, false, NOW), 0);
+    }
+
+    #[test]
+    fn the_look_is_kept_and_older_settings_get_the_default() {
+        let dir = TempDir::new("look");
+        fs::write(dir.0.join("settings.json"), r#"{"notify":false}"#).unwrap();
+        let mut store = dir.open(NOW);
+        let old = store.settings();
+        assert_eq!((old.notify, old.palette), (false, Palette::Graphite));
+        assert_eq!((old.design, old.tray_panel), (Design::Panel, false));
+        let new =
+            Settings { palette: Palette::Plum, design: Design::Stage, tray_panel: true, ..old };
+        store.set_settings(new);
+        assert_eq!(dir.open(NOW).settings(), new);
     }
 
     #[test]

@@ -6,7 +6,7 @@ use hub_ipc::Request;
 use jiff::Zoned;
 
 use crate::theme::Theme;
-use crate::widgets::{button, card, quiet_button, settings_row, switch};
+use crate::widgets::{button, percent, progress, quiet_button, room, settings_row, switch};
 use crate::{Main, muted, wording};
 
 impl Main {
@@ -21,12 +21,17 @@ impl Main {
             .detach();
     }
 
-    pub fn update_section(&self, snapshot: &Snapshot, theme: Theme, cx: &mut Context<Self>) -> Div {
+    pub fn update_rows(
+        &self,
+        snapshot: &Snapshot,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
         let (update, settings) = (&snapshot.update, snapshot.settings);
         let (title, hint) = wording::update(update, env!("CARGO_PKG_VERSION"), &Zoned::now());
         let state = settings_row(title, Some(hint.into()), theme);
         if update.step == UpdateStep::Unavailable {
-            return div().child(state);
+            return vec![state];
         }
         let idle = update.step == UpdateStep::Idle;
         let look = quiet_button("update-look", "Check now", theme)
@@ -35,7 +40,16 @@ impl Main {
             .on_click(cx.listener(|_, _, _, cx| Self::ask_update(Request::InstallUpdate, cx)));
         let state = state
             .when(idle, |row| row.child(look))
-            .when(idle && update.found.is_some(), |row| row.child(install));
+            .when(idle && update.found.is_some(), |row| row.child(install))
+            .when(downloading(update).is_some(), |row| {
+                let number = div().flex_none().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD);
+                row.child(number.child(percent(self.settings.downloaded)))
+            });
+        let edge = if theme.is_stage() { 0. } else { 18. };
+        let bar = progress("Download", self.settings.downloaded, theme);
+        let bar = div().px(px(edge)).pb(px(16.)).child(bar);
+        let state =
+            div().child(state).child(room("download", downloading(update).is_some(), bar, theme));
         const SEARCH: &str = "Search for updates automatically";
         const INSTALL: &str = "Install updates automatically";
         let toggle = |id, label, on, change: fn(&mut Settings), cx: &mut Context<Self>| {
@@ -61,7 +75,15 @@ impl Main {
             );
             settings_row(INSTALL, Some("While this window is closed".into()), theme).child(alone)
         });
-        div().child(state).children(notes(update, theme)).child(search).children(alone)
+        [Some(state), notes(update, theme), Some(search), alone].into_iter().flatten().collect()
+    }
+}
+
+/// The percent of a new version that is here, while it is being downloaded.
+pub fn downloading(update: &Update) -> Option<u8> {
+    match update.step {
+        UpdateStep::Downloading(percent) => Some(percent),
+        _ => None,
     }
 }
 
@@ -69,9 +91,8 @@ fn notes(update: &Update, theme: Theme) -> Option<Div> {
     let found = update.found.as_ref().filter(|found| !found.notes.trim().is_empty())?;
     let title = format!("New in {APP_NAME} {}", found.version);
     Some(
-        card(theme)
-            .mt(px(3.))
-            .px(px(20.))
+        div()
+            .px(px(18.))
             .py(px(12.))
             .child(div().mb(px(4.)).font_weight(FontWeight::SEMIBOLD).child(title))
             .children(found.notes.trim().lines().map(|line| {

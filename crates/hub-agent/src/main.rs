@@ -11,6 +11,8 @@ mod shell;
 #[cfg(windows)]
 mod autostart;
 mod borrowed;
+#[cfg(any(windows, test))]
+mod clicks;
 mod fans;
 mod inside;
 mod learn;
@@ -55,6 +57,8 @@ fn main() -> Result<()> {
     let monitor = Arc::new(Monitor::start()?);
     let watcher = monitor.clone();
     shell::watch_lock(move |locked| watcher.set_locked(locked));
+    let chosen = monitor.clone();
+    shell::panel_when(move || chosen.settings().tray_panel);
     let last = monitor.clone();
     let updates = Updates::start(monitor.clone())?;
     let watcher = (monitor.clone(), updates.clone());
