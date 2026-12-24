@@ -1,7 +1,7 @@
 //! New versions of the app, on the settings page.
 
 use gpui::{Context, Div, FontWeight, div, prelude::*, px};
-use hub_core::{Settings, Snapshot, Update, UpdateStep, branding::APP_NAME};
+use hub_core::{Settings, Snapshot, Update, UpdateStep, branding::APP_NAME, say};
 use hub_ipc::Request;
 use jiff::Zoned;
 
@@ -34,10 +34,18 @@ impl Main {
             return vec![state];
         }
         let idle = update.step == UpdateStep::Idle;
-        let look = quiet_button("update-look", "Check now", theme)
-            .on_click(cx.listener(|_, _, _, cx| Self::ask_update(Request::LookForUpdate, cx)));
-        let install = button("update-install", "Install", theme)
-            .on_click(cx.listener(|_, _, _, cx| Self::ask_update(Request::InstallUpdate, cx)));
+        let look = quiet_button(
+            "update-look",
+            say!("Check now", "Verificar agora", "Comprobar ahora", "Jetzt prüfen"),
+            theme,
+        )
+        .on_click(cx.listener(|_, _, _, cx| Self::ask_update(Request::LookForUpdate, cx)));
+        let install = button(
+            "update-install",
+            say!("Install", "Instalar", "Instalar", "Installieren"),
+            theme,
+        )
+        .on_click(cx.listener(|_, _, _, cx| Self::ask_update(Request::InstallUpdate, cx)));
         let state = state
             .when(idle, |row| row.child(look))
             .when(idle && update.found.is_some(), |row| row.child(install))
@@ -46,15 +54,32 @@ impl Main {
                 row.child(number.child(percent(self.settings.downloaded)))
             });
         let edge = if theme.is_stage() { 0. } else { 18. };
-        let bar = progress("Download", self.settings.downloaded, theme);
+        let bar = progress(
+            say!("Download", "Download", "Descarga", "Download"),
+            self.settings.downloaded,
+            theme,
+        );
         let bar = div().px(px(edge)).pb(px(16.)).child(bar);
         let state =
             div().child(state).child(room("download", downloading(update).is_some(), bar, theme));
         let search = self.search_row(settings, theme, cx);
         let alone = settings.update_search.then(|| {
             self.setting(
-                "Install updates automatically",
-                Some("While this window is closed".into()),
+                say!(
+                    "Install updates automatically",
+                    "Instalar atualizações automaticamente",
+                    "Instalar actualizaciones automáticamente",
+                    "Updates automatisch installieren"
+                ),
+                Some(
+                    say!(
+                        "While this window is closed",
+                        "Enquanto esta janela estiver fechada",
+                        "Mientras esta ventana esté cerrada",
+                        "Während dieses Fenster geschlossen ist"
+                    )
+                    .into(),
+                ),
                 settings.update_install,
                 |s| s.update_install = !s.update_install,
                 theme,
@@ -66,8 +91,8 @@ impl Main {
 
     pub fn search_row(&self, settings: Settings, theme: Theme, cx: &mut Context<Self>) -> Div {
         self.setting(
-            "Search for updates automatically",
-            Some("Asks GitHub once a day. Nothing about you or your devices is sent".into()),
+            say!("Search for updates automatically", "Procurar atualizações automaticamente", "Buscar actualizaciones automáticamente", "Automatisch nach Updates suchen"),
+            Some(say!("Asks GitHub once a day. Nothing about you or your devices is sent", "Consulta o GitHub uma vez por dia. Nada sobre você ou seus dispositivos é enviado", "Consulta GitHub una vez al día. No se envía nada sobre ti ni tus dispositivos", "Fragt einmal täglich bei GitHub nach. Nichts über Sie oder Ihre Geräte wird gesendet").into()),
             settings.update_search,
             |s| s.update_search = !s.update_search,
             theme,
@@ -86,7 +111,15 @@ pub fn downloading(update: &Update) -> Option<u8> {
 
 fn notes(update: &Update, theme: Theme) -> Option<Div> {
     let found = update.found.as_ref().filter(|found| !found.notes.trim().is_empty())?;
-    let title = format!("New in {APP_NAME} {}", found.version);
+    let title = say!(
+        [
+            "New in {APP_NAME} {}",
+            "Novidades do {APP_NAME} {}",
+            "Novedades de {APP_NAME} {}",
+            "Neu in {APP_NAME} {}"
+        ],
+        found.version
+    );
     Some(
         div()
             .px(px(18.))

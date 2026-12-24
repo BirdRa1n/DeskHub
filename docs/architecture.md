@@ -128,12 +128,22 @@ One thread in the agent (`monitor.rs`) finds devices, reads them and sleeps in b
 - The panel closes when it loses the focus, with Escape, with another click on the icon and when the agent ends. The click that takes the focus away does not open it again.
 - The agent installs an update only while neither of them is open.
 
+### Languages
+
+The app speaks English, Brazilian Portuguese, Spanish and German.
+
+- It follows the language of the system until the user chooses one in the settings. Any Portuguese, Spanish or German of a system counts, and every other language means English.
+- Each text stands in the code in all four, with `say!` (`hub-core/src/language.rs`). A missing translation or argument does not compile. Files of translations would need a library, and a gap in them would only show while the app runs.
+- The window and the agent each read the choice from the settings. The agent needs it for the menu of the tray icon, the notifications and the reasons why something failed.
+- The helper and the drivers make up a few names, such as "Processor". They stay English in the messages and are translated where they are shown, by `local_name`.
+- The console, `hub-cli` and exact errors for a report stay in English. So do the documentation and the notes of a version.
+
 ### Stored data
 
 The agent writes to `%LOCALAPPDATA%\deskhub` (`~/.local/state` on Linux, `Application Support` on macOS), or to `HUB_DATA_DIR` when set. A `batteryhub` folder from before the name changed is moved at the first start.
 
 - `devices.json`: last level, alert rule, chosen lights and what was learned about the battery of each device.
-- `settings.json`: which notifications are shown, whether updates are searched and installed, the design and the colors of the window, whether a click on the tray icon opens the small panel, and whether the guide of the first start was seen. An empty folder means a new user, and only then the file is written at once. The start with Windows is only in the registry.
+- `settings.json`: which notifications are shown, whether updates are searched and installed, the design and the colors of the window, the language if the user chose one, whether a click on the tray icon opens the small panel, and whether the guide of the first start was seen. An empty folder means a new user, and only then the file is written at once. The start with Windows is only in the registry.
 - `desk.json`: places of the devices, the effect for all of them and the profiles.
 - `fans.json`: the fans that the user controls, with their speed or curve. All others are left to the computer.
 - `update.json`: the last version that was announced and the last one that was tried. `update.log` is from the installer, and `updates/` has the download until the next search.

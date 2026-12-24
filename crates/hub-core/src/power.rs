@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::{Language, say};
+
 /// Time on a charger. Levels are `None` when nobody could read them near that moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Charge {
@@ -78,9 +80,16 @@ pub struct Settings {
     /// The user has seen the guide of the first start, or skipped it. Settings from before there
     /// was one do not say it, and their user knows the app.
     pub welcomed: bool,
+    /// `None` follows the system.
+    pub language: Option<Language>,
 }
 
 impl Settings {
+    /// The language to show, where the system uses `locale`.
+    pub fn language(&self, locale: Option<&str>) -> Language {
+        self.language.unwrap_or_else(|| Language::of_system(locale.unwrap_or_default()))
+    }
+
     /// Seconds of use left that count as little.
     pub const EARLY: u64 = 2 * 3600;
 }
@@ -97,6 +106,7 @@ impl Default for Settings {
             design: Design::default(),
             tray_panel: false,
             welcomed: true,
+            language: None,
         }
     }
 }
@@ -109,13 +119,22 @@ pub fn duration(seconds: u64) -> String {
         (h, 0) if h < 10 => format!("{h} h"),
         (h, m) if h < 10 => format!("{h} h {m} min"),
         (h, _) if h < 72 => format!("{h} h"),
-        (h, _) => format!("{} days", (h + 12) / 24),
+        (h, _) => say!(["{} days", "{} dias", "{} días", "{} Tage"], (h + 12) / 24),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_choice_goes_before_the_system() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.language(Some("es-MX")), Language::Spanish);
+        assert_eq!(settings.language(None), Language::English);
+        settings.language = Some(Language::German);
+        assert_eq!(settings.language(Some("es-MX")), Language::German);
+    }
 
     #[test]
     fn durations_get_coarser() {

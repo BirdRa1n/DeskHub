@@ -9,7 +9,8 @@ use gpui::{
     Role, SharedString, Stateful, div, prelude::*, px, relative,
 };
 use hub_core::{
-    CurvePoint, Design, Fan, FanMode, FanReport, FanRule, FanState, HelperState, Sensor, percent_at,
+    CurvePoint, Design, Fan, FanMode, FanReport, FanRule, FanState, HelperState, Sensor,
+    percent_at, say,
 };
 use hub_ipc::{Request, Response};
 
@@ -28,8 +29,22 @@ const EVERY: Duration = Duration::from_secs(2);
 /// While another window is in front.
 const SELDOM: Duration = Duration::from_secs(10);
 const POINT: f32 = 16.;
-const AUTOMATIC: &str = "The computer decides, as without this program.";
-const REFUSED: &str = "That was not saved. Try it again.";
+fn automatic() -> &'static str {
+    say!(
+        "The computer decides, as without this program.",
+        "O computador decide, como sem este programa.",
+        "El ordenador decide, como sin este programa.",
+        "Der Computer entscheidet, wie ohne dieses Programm."
+    )
+}
+fn refused() -> &'static str {
+    say!(
+        "That was not saved. Try it again.",
+        "Isso não foi salvo. Tente de novo.",
+        "No se guardó. Inténtalo de nuevo.",
+        "Das wurde nicht gespeichert. Versuchen Sie es erneut."
+    )
+}
 
 struct Shown {
     helper: HelperState,
@@ -108,7 +123,8 @@ impl Main {
                         return None;
                     }
                     let answer = match reply {
-                        Ok(Response::Fans { helper, report, rules }) => {
+                        Ok(Response::Fans { helper, mut report, rules }) => {
+                            wording::receive_fans(&mut report);
                             Some(Shown { helper, report, rules })
                         }
                         // The page of the agent says it when it does not answer.
@@ -292,7 +308,15 @@ impl Main {
     pub fn fans_page(&self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let page = div().flex().flex_col();
         let Some(shown) = &self.fans.shown else {
-            return page.child(muted("Reading the sensors.", theme));
+            return page.child(muted(
+                say!(
+                    "Reading the sensors.",
+                    "Lendo os sensores.",
+                    "Leyendo los sensores.",
+                    "Sensoren werden gelesen."
+                ),
+                theme,
+            ));
         };
         if let Some(notice) = self.helper_notice(&shown.helper, theme, cx) {
             return page.child(notice.mt(px(12.)).mb(px(14.))).children(self.kept_choices(theme));
@@ -324,11 +348,23 @@ impl Main {
                     temperature(sensor, theme)
                         .when(i > 0, |s| s.border_l_1().border_color(theme.border))
                 });
-                s.child(caption("Temperatures", theme)).child(card(theme).flex().children(sensors))
+                s.child(caption(
+                    say!("Temperatures", "Temperaturas", "Temperaturas", "Temperaturen"),
+                    theme,
+                ))
+                .child(card(theme).flex().children(sensors))
             })
-            .child(caption("Speeds", theme))
+            .child(caption(say!("Speeds", "Velocidades", "Velocidades", "Drehzahlen"), theme))
             .child(if rows.is_empty() {
-                muted("No fans were found.", theme)
+                muted(
+                    say!(
+                        "No fans were found.",
+                        "Nenhuma ventoinha foi encontrada.",
+                        "No se encontraron ventiladores.",
+                        "Es wurden keine Lüfter gefunden."
+                    ),
+                    theme,
+                )
             } else {
                 group(rows, theme)
             })
@@ -340,7 +376,8 @@ impl Main {
         let mut rules = self.fans.shown.iter().flat_map(|s| &s.rules);
         rules
             .any(|r| r.mode != FanMode::Auto)
-            .then(|| muted("Your choices are kept. Until then the computer runs all fans.", theme))
+            .then(|| muted(say!("Your choices are kept. Until then the computer runs all fans.", "Suas escolhas ficam guardadas. Até lá, o computador controla todas as ventoinhas.", "Tus elecciones se conservan. Hasta entonces, el ordenador controla todos los \
+                     ventiladores.", "Ihre Einstellungen bleiben erhalten. Bis dahin steuert der Computer alle Lüfter."), theme))
     }
 
     /// What is missing before anything can be shown.
@@ -351,11 +388,22 @@ impl Main {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let (title, advice) = wording::no_fans(helper)?;
-        let advice =
-            if self.settings.is_waiting() { "Waiting for Windows.".into() } else { advice };
+        let advice = if self.settings.is_waiting() {
+            say!(
+                "Waiting for Windows.",
+                "Aguardando o Windows.",
+                "Esperando a Windows.",
+                "Warten auf Windows."
+            )
+            .into()
+        } else {
+            advice
+        };
         let label = match helper {
-            HelperState::Off => Some("Turn on"),
-            HelperState::Outdated | HelperState::Failed(_) => Some("Install again"),
+            HelperState::Off => Some(say!("Turn on", "Ligar", "Activar", "Einschalten")),
+            HelperState::Outdated | HelperState::Failed(_) => {
+                Some(say!("Install again", "Instalar de novo", "Reinstalar", "Neu installieren"))
+            }
             _ => None,
         };
         let alert = matches!(helper, HelperState::Failed(_));
@@ -371,7 +419,9 @@ impl Main {
     fn fan_row(&self, fan: &Fan, open: bool, theme: Theme, cx: &mut Context<Self>) -> Div {
         let sensors = self.fans.shown.as_ref().map_or(&[][..], |s| &s.report.sensors);
         let (state, alert) = wording::fan(fan, &self.fans.rule(&fan.id), sensors);
-        let rpm = fan.rpm.map_or("--".into(), |rpm| format!("{rpm} rpm"));
+        let rpm = fan.rpm.map_or("--".into(), |rpm| {
+            say!(["{rpm} rpm", "{rpm} rpm", "{rpm} rpm", "{rpm} U/min"])
+        });
         let percent = fan.percent.map_or("--".into(), |percent| format!("{percent}%"));
         let label = format!("{}, {rpm}, {percent}, {state}", fan.name);
         let id = fan.id.clone();
@@ -402,7 +452,7 @@ impl Main {
             .child(
                 div()
                     .flex_none()
-                    .w(px(90.))
+                    .w(px(112.))
                     .text_right()
                     .text_size(px(17.))
                     .font_weight(FontWeight::SEMIBOLD)
@@ -446,9 +496,22 @@ impl Main {
 
     /// One fan in the Stage, with the others below.
     pub fn fan_scene(&self, theme: Theme, cx: &mut Context<Self>) -> Scene {
-        let bare = |body| Scene { title: "Fans".into(), beside: None, body, film: None };
+        let bare = |body| Scene {
+            title: say!("Fans", "Ventoinhas", "Ventiladores", "Lüfter").into(),
+            beside: None,
+            body,
+            film: None,
+        };
         let Some(shown) = &self.fans.shown else {
-            return bare(muted("Reading the sensors.", theme));
+            return bare(muted(
+                say!(
+                    "Reading the sensors.",
+                    "Lendo os sensores.",
+                    "Leyendo los sensores.",
+                    "Sensoren werden gelesen."
+                ),
+                theme,
+            ));
         };
         if let Some(notice) = self.helper_notice(&shown.helper, theme, cx) {
             return bare(
@@ -458,12 +521,27 @@ impl Main {
         let sensors = &shown.report.sensors[..];
         let open = self.fans.open.as_deref().and_then(|id| self.fans.fan(id));
         let Some(fan) = open else {
-            return bare(muted("No fans were found.", theme));
+            return bare(muted(
+                say!(
+                    "No fans were found.",
+                    "Nenhuma ventoinha foi encontrada.",
+                    "No se encontraron ventiladores.",
+                    "Es wurden keine Lüfter gefunden."
+                ),
+                theme,
+            ));
         };
         let mode = self.fans.rule(&fan.id);
         let (state, alert) = wording::fan(fan, &mode, sensors);
-        let rpm = fan.rpm.map_or("--".into(), |rpm| format!("{rpm} rpm"));
-        let percent = fan.percent.map(|percent| format!(", at {percent}%")).unwrap_or_default();
+        let rpm = fan.rpm.map_or("--".into(), |rpm| {
+            say!(["{rpm} rpm", "{rpm} rpm", "{rpm} rpm", "{rpm} U/min"])
+        });
+        let percent = fan
+            .percent
+            .map(|percent| {
+                say!([", at {percent}%", ", a {percent}%", ", al {percent}%", ", bei {percent}%"])
+            })
+            .unwrap_or_default();
         let follows = match &mode {
             FanMode::Curve { sensor, .. } => sensor,
             _ => &fan.guard,
@@ -500,7 +578,18 @@ impl Main {
                 let left = self.curve_view(fan, sensor, points, height, theme, cx);
                 let follow = self.sensor_choices(fan, chosen, sensors, theme, cx);
                 let column = column
-                    .child(small("By the temperature of", theme).mb(px(-8.)))
+                    .child(
+                        small(
+                            say!(
+                                "By the temperature of",
+                                "Pela temperatura de",
+                                "Según la temperatura de",
+                                "Nach der Temperatur von"
+                            ),
+                            theme,
+                        )
+                        .mb(px(-8.)),
+                    )
                     .child(choices(
                         div().flex().flex_wrap().gap(px(6.)),
                         "sensors",
@@ -526,22 +615,22 @@ impl Main {
                     .gap(px(36.))
                     .h(px(height))
                     .child(icon("fan.svg", height * 0.6, theme.text))
-                    .child(div().child(big(number)).child("rpm"));
+                    .child(div().child(big(number)).child(say!("rpm", "rpm", "rpm", "U/min")));
                 let column = match mode {
                     FanMode::Fixed(percent) => column.child(column_row(
-                        "Speed",
+                        say!("Speed", "Velocidade", "Velocidad", "Drehzahl"),
                         self.fixed_slider(fan, percent, theme, cx),
                         percent_text(percent),
                     )),
                     _ if fixed => column,
-                    _ => column.child(muted(AUTOMATIC, theme)),
+                    _ => column.child(muted(automatic(), theme)),
                 };
                 (left, column)
             }
         };
         let limits =
             (mode != FanMode::Auto).then(|| small(wording::fan_limits(fan, sensors), theme));
-        let refused = div().font_weight(FontWeight::BOLD).child(REFUSED);
+        let refused = div().font_weight(FontWeight::BOLD).child(refused());
         let refused = room("refused", self.fans.refused, refused, theme).gap(GAP);
         let (there, empty) = self.fans_there();
         let status = [Some(wording::fans(&shown.report).to_owned()), hidden(empty)];
@@ -552,20 +641,23 @@ impl Main {
         let spot = Spot::default();
         for other in there {
             let selected = other.id == fan.id;
-            let rpm = other.rpm.map_or("--".into(), |rpm| format!("{rpm} rpm"));
+            let rpm = other.rpm.map_or("--".into(), |rpm| {
+                say!(["{rpm} rpm", "{rpm} rpm", "{rpm} rpm", "{rpm} U/min"])
+            });
             let label = format!("{}, {rpm}", other.name);
-            let id = other.id.clone();
-            let cell = cell(format!("fan-{id}"), label.clone(), selected, theme);
+            let (id, name) = (other.id.clone(), other.name.clone());
+            let cell = cell(format!("fan-{id}"), label, selected, theme);
             cells.push(
                 gliding(cell, selected, &spot, theme)
                     .child(inked(selected, theme, move |s, ink, _| {
                         s.flex()
                             .flex_col()
                             .items_center()
-                            .gap(px(8.))
+                            .gap(px(1.))
                             .w_full()
-                            .child(icon("fan.svg", 30., ink))
-                            .child(div().max_w_full().truncate().child(label))
+                            .child(icon("fan.svg", 30., ink).mb(px(6.)))
+                            .child(div().max_w_full().truncate().child(name))
+                            .child(rpm)
                     }))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.close_fan();
@@ -590,9 +682,21 @@ impl Main {
         let guard = fan.guard.clone();
         let id = fan.id.clone();
         let modes = [
-            ("Automatic", matches!(mode, FanMode::Auto), FanMode::Auto),
-            ("Fixed speed", matches!(mode, FanMode::Fixed(_)), FanMode::Fixed(now)),
-            ("Curve", matches!(mode, FanMode::Curve { .. }), FanMode::curve(&guard)),
+            (
+                say!("Automatic", "Automático", "Automático", "Automatisch"),
+                matches!(mode, FanMode::Auto),
+                FanMode::Auto,
+            ),
+            (
+                say!("Fixed speed", "Velocidade fixa", "Velocidad fija", "Feste Drehzahl"),
+                matches!(mode, FanMode::Fixed(_)),
+                FanMode::Fixed(now),
+            ),
+            (
+                say!("Curve", "Curva", "Curva", "Kurve"),
+                matches!(mode, FanMode::Curve { .. }),
+                FanMode::curve(&guard),
+            ),
         ];
         modes.map(|(label, selected, start)| {
             let id = id.clone();
@@ -614,9 +718,9 @@ impl Main {
     ) -> Div {
         let mode = self.fans.rule(&fan.id);
         let modes = self.fan_modes(fan, theme, cx);
-        let refused = div().text_color(theme.warning).child(REFUSED);
+        let refused = div().text_color(theme.warning).child(refused());
         let body = match &mode {
-            FanMode::Auto => div().child(muted(AUTOMATIC, theme)),
+            FanMode::Auto => div().child(muted(automatic(), theme)),
             FanMode::Fixed(percent) => self.fixed_speed(fan, *percent, theme, cx),
             FanMode::Curve { sensor, points } => {
                 self.curve_editor(fan, sensor, points, sensors, theme, cx)
@@ -660,7 +764,12 @@ impl Main {
         } else {
             Rc::default()
         };
-        let track = Slider { label: "Speed", value: percent, min: 0, max: 100 };
+        let track = Slider {
+            label: say!("Speed", "Velocidade", "Velocidad", "Drehzahl"),
+            value: percent,
+            min: 0,
+            max: 100,
+        };
         slider(track, area, theme)
             .on_mouse_down(
                 MouseButton::Left,
@@ -698,7 +807,15 @@ impl Main {
                     .flex_wrap()
                     .items_center()
                     .gap(px(12.))
-                    .child(small("By the temperature of", theme))
+                    .child(small(
+                        say!(
+                            "By the temperature of",
+                            "Pela temperatura de",
+                            "Según la temperatura de",
+                            "Nach der Temperatur von"
+                        ),
+                        theme,
+                    ))
                     .child(segments("sensors", at, choices, theme)),
             )
             .child(self.curve_view(fan, sensor, points, 184., theme, cx))
@@ -744,11 +861,28 @@ impl Main {
     /// The selected point, and what the curve asks for now.
     fn curve_text(&self, fan: &Fan, sensor: Option<&Sensor>, points: &[CurvePoint]) -> String {
         let speed = |percent: u8| percent.max(fan.minimum);
-        let selected = points
-            .get(self.fans.selected)
-            .map(|p| format!("Selected point: {}% at {} °C.", speed(p.percent), p.celsius));
+        let selected = points.get(self.fans.selected).map(|p| {
+            say!(
+                [
+                    "Selected point: {}% at {} °C.",
+                    "Ponto selecionado: {}% a {} °C.",
+                    "Punto seleccionado: {}% a {} °C.",
+                    "Ausgewählter Punkt: {}% bei {} °C."
+                ],
+                speed(p.percent),
+                p.celsius
+            )
+        });
         let current = sensor.and_then(|s| s.celsius).map(|celsius| {
-            format!("Now {celsius} °C, for {}%.", speed(percent_at(points, celsius.into())))
+            say!(
+                [
+                    "Now {celsius} °C, for {}%.",
+                    "Agora {celsius} °C, para {}%.",
+                    "Ahora {celsius} °C, para {}%.",
+                    "Jetzt {celsius} °C, dafür {}%."
+                ],
+                speed(percent_at(points, celsius.into()))
+            )
         });
         selected.into_iter().chain(current).collect::<Vec<_>>().join(" ")
     }
@@ -761,40 +895,46 @@ impl Main {
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
         let id = fan.id.clone();
-        let add = quiet_button("add-point", "Add point", theme).on_click(cx.listener(
-            move |this, _, _, cx| {
-                let mut new = None;
-                this.choose_fan(
-                    &id,
-                    |mode, _| {
-                        if let FanMode::Curve { points, .. } = mode {
-                            new = curve::add_point(points);
-                        }
-                    },
-                    cx,
-                );
-                this.fans.selected = new.unwrap_or(this.fans.selected);
-            },
-        ));
+        let add = quiet_button(
+            "add-point",
+            say!("Add point", "Adicionar ponto", "Añadir punto", "Punkt hinzufügen"),
+            theme,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            let mut new = None;
+            this.choose_fan(
+                &id,
+                |mode, _| {
+                    if let FanMode::Curve { points, .. } = mode {
+                        new = curve::add_point(points);
+                    }
+                },
+                cx,
+            );
+            this.fans.selected = new.unwrap_or(this.fans.selected);
+        }));
         let id = fan.id.clone();
-        let remove = quiet_button("remove-point", "Remove point", theme).on_click(cx.listener(
-            move |this, _, _, cx| {
-                let at = this.fans.selected;
-                this.choose_fan(
-                    &id,
-                    |mode, _| {
-                        if let FanMode::Curve { points, .. } = mode
-                            && points.len() > 2
-                            && at < points.len()
-                        {
-                            points.remove(at);
-                        }
-                    },
-                    cx,
-                );
-                this.fans.selected = at.saturating_sub(1);
-            },
-        ));
+        let remove = quiet_button(
+            "remove-point",
+            say!("Remove point", "Remover ponto", "Quitar punto", "Punkt entfernen"),
+            theme,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            let at = this.fans.selected;
+            this.choose_fan(
+                &id,
+                |mode, _| {
+                    if let FanMode::Curve { points, .. } = mode
+                        && points.len() > 2
+                        && at < points.len()
+                    {
+                        points.remove(at);
+                    }
+                },
+                cx,
+            );
+            this.fans.selected = at.saturating_sub(1);
+        }));
         let add = (points.len() < FanMode::MAX_POINTS).then_some(add);
         let remove = (points.len() > 2).then_some(remove);
         add.into_iter().chain(remove).collect()
@@ -875,8 +1015,16 @@ impl Main {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let (id, percent) = (fan.id.clone(), p.percent.max(fan.minimum));
-        let label =
-            format!("Point {}: {percent}% at {} °C. Arrow keys move it.", at + 1, p.celsius);
+        let label = say!(
+            [
+                "Point {}: {percent}% at {} °C. Arrow keys move it.",
+                "Ponto {}: {percent}% a {} °C. As setas o movem.",
+                "Punto {}: {percent}% a {} °C. Las flechas lo mueven.",
+                "Punkt {}: {percent}% bei {} °C. Die Pfeiltasten verschieben ihn."
+            ],
+            at + 1,
+            p.celsius
+        );
         let selected = at == self.fans.selected;
         div()
             .id(("point", at))
@@ -914,8 +1062,20 @@ impl Main {
 fn needs_driver(helper: &HelperState) -> Option<Notice> {
     matches!(helper, HelperState::On { pawnio: false }).then(|| Notice {
         glyph: "fan.svg",
-        title: "Only the graphics card is shown".into(),
-        advice: "The motherboard and the processor need the PawnIO driver, from pawnio.eu.".into(),
+        title: say!(
+            "Only the graphics card is shown",
+            "Só a placa de vídeo é mostrada",
+            "Solo se muestra la tarjeta gráfica",
+            "Nur die Grafikkarte wird angezeigt"
+        )
+        .into(),
+        advice: say!(
+            "The motherboard and the processor need the PawnIO driver, from pawnio.eu.",
+            "A placa-mãe e o processador precisam do driver PawnIO, de pawnio.eu.",
+            "La placa base y el procesador necesitan el controlador PawnIO, de pawnio.eu.",
+            "Mainboard und Prozessor benötigen den PawnIO-Treiber von pawnio.eu."
+        )
+        .into(),
         alert: false,
         act: None,
     })
@@ -925,8 +1085,21 @@ fn needs_driver(helper: &HelperState) -> Option<Notice> {
 fn hidden(connectors: usize) -> Option<String> {
     match connectors {
         0 => None,
-        1 => Some("1 connector without a fan is not shown.".into()),
-        n => Some(format!("{n} connectors without a fan are not shown.")),
+        1 => Some(
+            say!(
+                "1 connector without a fan is not shown.",
+                "1 conector sem ventoinha não é mostrado.",
+                "No se muestra 1 conector sin ventilador.",
+                "1 Anschluss ohne Lüfter wird nicht angezeigt."
+            )
+            .into(),
+        ),
+        n => Some(say!([
+            "{n} connectors without a fan are not shown.",
+            "{n} conectores sem ventoinha não são mostrados.",
+            "No se muestran {n} conectores sin ventilador.",
+            "{n} Anschlüsse ohne Lüfter werden nicht angezeigt."
+        ])),
     }
 }
 
@@ -944,7 +1117,18 @@ fn gauge(sensor: &Sensor) -> Div {
 fn temperature(sensor: &Sensor, theme: Theme) -> Div {
     let celsius = sensor.celsius.map_or("--".into(), |celsius| format!("{celsius} °C"));
     let hot = sensor.celsius.zip(sensor.limit).is_some_and(|(celsius, limit)| celsius >= limit);
-    let limit = sensor.limit.map_or("No limit set".into(), |l| format!("Full speed from {l} °C"));
+    let limit = sensor.limit.map_or(
+        say!("No limit set", "Sem limite definido", "Sin límite definido", "Kein Limit festgelegt")
+            .into(),
+        |l| {
+            say!([
+                "Full speed from {l} °C",
+                "Velocidade máxima a partir de {l} °C",
+                "Velocidad máxima desde {l} °C",
+                "Volle Drehzahl ab {l} °C"
+            ])
+        },
+    );
     div()
         .flex_1()
         .min_w_0()

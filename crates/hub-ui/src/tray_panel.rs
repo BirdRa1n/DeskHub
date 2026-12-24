@@ -6,7 +6,7 @@ use gpui::{
     AnyElement, App, Bounds, Context, Div, FocusHandle, FontWeight, Pixels, Point, SharedString,
     Size, Stateful, Window, div, point, prelude::*, px, size,
 };
-use hub_core::{Design, DeviceState, HelperState, Snapshot, branding::APP_NAME};
+use hub_core::{Design, DeviceState, HelperState, Snapshot, branding::APP_NAME, say};
 use hub_ipc::{Request, Response};
 use jiff::Zoned;
 
@@ -130,8 +130,9 @@ impl TrayPanel {
                 let reply = cx.background_executor().spawn(async move { hub_ipc::call(&request) });
                 let snapshot = match reply.await {
                     Ok(Response::Snapshot { revision: same, .. }) if same == revision => continue,
-                    Ok(Response::Snapshot { revision: new, snapshot }) => {
+                    Ok(Response::Snapshot { revision: new, mut snapshot }) => {
                         revision = new;
+                        wording::receive(&mut snapshot);
                         snapshot
                     }
                     other => {
@@ -311,29 +312,70 @@ impl Render for TrayPanel {
             .map(|device| self.row(device, &now, theme).into_any_element())
             .collect();
         if rows.is_empty() {
-            let none = div().px(px(18.)).text_color(theme.text_muted).child("No batteries found");
+            let none = div().px(px(18.)).text_color(theme.text_muted).child(say!(
+                "No batteries found",
+                "Nenhuma bateria encontrada",
+                "No se encontraron baterías",
+                "Keine Akkus gefunden"
+            ));
             rows.push(none.into_any_element());
         }
-        let lights = lights(&self.snapshot)
-            .map(|state| tile("Lights", "sun.svg", state, true, Page::Desk, theme));
+        let lights = lights(&self.snapshot).map(|state| {
+            tile(
+                say!("Lights", "Luzes", "Luces", "Beleuchtung"),
+                "sun.svg",
+                state,
+                true,
+                Page::Desk,
+                theme,
+            )
+        });
         let fans = has_fans(&self.snapshot).then(|| {
-            let state = self.fans.clone().unwrap_or_else(|| "Reading".into());
-            tile("Fans", "fan.svg", state, false, Page::Fans, theme)
+            let state = self
+                .fans
+                .clone()
+                .unwrap_or_else(|| say!("Reading", "Lendo", "Leyendo", "Wird gelesen").into());
+            tile(
+                say!("Fans", "Ventoinhas", "Ventiladores", "Lüfter"),
+                "fan.svg",
+                state,
+                false,
+                Page::Fans,
+                theme,
+            )
         });
         let tiles: Vec<_> = lights.into_iter().chain(fans).collect();
-        let open = plain("open", format!("Open {APP_NAME}"), theme)
-            .flex_1()
-            .h_full()
-            .px(px(17.))
-            .text_color(theme.quiet_accent)
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(format!("Open {APP_NAME}"))
-            .on_click(|_, window, cx| lead_to(None, window, cx));
-        let settings = plain("settings", "Settings".into(), theme)
-            .h_full()
-            .px(px(17.))
-            .child(icon("settings.svg", 19., theme.text_muted))
-            .on_click(|_, window, cx| lead_to(Some(Page::Settings), window, cx));
+        let open = plain(
+            "open",
+            say!([
+                "Open {APP_NAME}",
+                "Abrir o {APP_NAME}",
+                "Abrir {APP_NAME}",
+                "{APP_NAME} öffnen"
+            ]),
+            theme,
+        )
+        .flex_1()
+        .h_full()
+        .px(px(17.))
+        .text_color(theme.quiet_accent)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(say!([
+            "Open {APP_NAME}",
+            "Abrir o {APP_NAME}",
+            "Abrir {APP_NAME}",
+            "{APP_NAME} öffnen"
+        ]))
+        .on_click(|_, window, cx| lead_to(None, window, cx));
+        let settings = plain(
+            "settings",
+            say!("Settings", "Configurações", "Ajustes", "Einstellungen").into(),
+            theme,
+        )
+        .h_full()
+        .px(px(17.))
+        .child(icon("settings.svg", 19., theme.text_muted))
+        .on_click(|_, window, cx| lead_to(Some(Page::Settings), window, cx));
         div()
             .id("tray-panel")
             .track_focus(&self.focus)

@@ -6,7 +6,7 @@ use std::time::Instant;
 use gpui::{
     AnimationExt, Context, Div, FontWeight, Role, SharedString, Window, div, prelude::*, px,
 };
-use hub_core::{DeviceState, Snapshot, UpdateStep};
+use hub_core::{DeviceState, Snapshot, UpdateStep, say};
 
 use crate::motion::{Arrival, between, spring};
 use crate::theme::Theme;
@@ -148,25 +148,35 @@ impl Main {
 
     fn guide_buttons(&self, step: Step, theme: Theme, cx: &mut Context<Self>) -> Div {
         let last = step.beside(1).is_none();
-        let next =
-            button("guide-next", if last { "Done" } else { "Next" }, theme).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    if last { this.end_guide(cx) } else { this.turn_guide(1, cx) }
-                },
-            ));
+        let next = button(
+            "guide-next",
+            if last {
+                say!("Done", "Concluir", "Listo", "Fertig")
+            } else {
+                say!("Next", "Avançar", "Siguiente", "Weiter")
+            },
+            theme,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if last { this.end_guide(cx) } else { this.turn_guide(1, cx) }
+        }));
         div()
             .flex()
             .flex_none()
             .gap(px(8.))
             .when(!last, |s| {
                 s.child(
-                    quiet_button("guide-skip", "Skip", theme)
-                        .on_click(cx.listener(|this, _, _, cx| this.end_guide(cx))),
+                    quiet_button(
+                        "guide-skip",
+                        say!("Skip", "Pular", "Omitir", "Überspringen"),
+                        theme,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.end_guide(cx))),
                 )
             })
             .when(step.beside(-1).is_some(), |s| {
                 s.child(
-                    quiet_button("guide-back", "Back", theme)
+                    quiet_button("guide-back", say!("Back", "Voltar", "Atrás", "Zurück"), theme)
                         .on_click(cx.listener(|this, _, _, cx| this.turn_guide(-1, cx))),
                 )
             })
@@ -185,7 +195,15 @@ impl Main {
         let rows = rows.into_iter().flatten().map(IntoElement::into_any_element);
         div().child(group(rows, theme)).children(self.helper_row(snapshot, theme, cx).map(|row| {
             div()
-                .child(caption("Inside the computer", theme))
+                .child(caption(
+                    say!(
+                        "Inside the computer",
+                        "Dentro do computador",
+                        "Dentro del ordenador",
+                        "Im Computer"
+                    ),
+                    theme,
+                ))
                 .child(group([row.into_any_element()], theme))
         }))
     }
@@ -243,7 +261,11 @@ fn tile(device: &DeviceState, theme: Theme) -> impl IntoElement {
 
 /// Which step this is. The mark of the current one is longer.
 fn dots(step: Step, theme: Theme) -> impl IntoElement {
-    let label = format!("Step {} of {}", step as usize + 1, Step::ALL.len());
+    let label = say!(
+        ["Step {} of {}", "Passo {} de {}", "Paso {} de {}", "Schritt {} von {}"],
+        step as usize + 1,
+        Step::ALL.len()
+    );
     let dots = Step::ALL.map(|dot| {
         let done = dot as usize <= step as usize;
         div()

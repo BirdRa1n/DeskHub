@@ -4,6 +4,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 use anyhow::Result;
+use hub_core::say;
 
 type Signal = Arc<(Mutex<bool>, Condvar)>;
 
@@ -29,8 +30,16 @@ impl Handle {
     /// The window is started by hand until there is a tray.
     pub fn open_window(&self) {}
 
+    pub fn translate_menu(&self) {}
+
     pub fn set_startup(&self, _: bool) -> Result<(), String> {
-        Err("Not available on this system yet.".into())
+        Err(say!(
+            "Not available on this system yet.",
+            "Ainda não disponível neste sistema.",
+            "Aún no disponible en este sistema.",
+            "Auf diesem System noch nicht verfügbar."
+        )
+        .into())
     }
 }
 

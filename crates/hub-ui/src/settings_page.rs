@@ -1,12 +1,12 @@
 //! Choices for the whole program, and the devices it cannot do anything with.
 
 use gpui::{
-    Context, Div, FontWeight, Role, SharedString, div, linear_color_stop, linear_gradient,
-    prelude::*, px, relative,
+    BoxShadow, Context, Div, FontWeight, KeyDownEvent, MouseButton, Role, SharedString, anchored,
+    deferred, div, linear_color_stop, linear_gradient, point, prelude::*, px, relative,
 };
 use hub_core::{
-    Borrowed, BorrowedState, Design, DeviceKind, DeviceState, HelperState, Palette, Settings,
-    Snapshot, branding::APP_NAME,
+    Borrowed, BorrowedState, Design, DeviceKind, DeviceState, HelperState, Language, Palette,
+    Settings, Snapshot, branding::APP_NAME, say,
 };
 use hub_ipc::{Request, Response};
 
@@ -15,6 +15,23 @@ use crate::widgets::{
     caption, control, drawing_of, group, icon, quiet_button, settings_row, small, switch, touch,
 };
 use crate::{Agent, HAS_TRAY, Main, assets, muted, wording};
+
+/// How wide the list of the languages is.
+const LIST: f32 = 200.;
+
+/// `None` follows the system.
+const LANGUAGES: [Option<Language>; 5] = {
+    let [a, b, c, d] = Language::ALL;
+    [None, Some(a), Some(b), Some(c), Some(d)]
+};
+
+fn language_at(language: Option<Language>) -> usize {
+    LANGUAGES.iter().position(|l| *l == language).unwrap_or(0)
+}
+
+fn language_name(language: Option<Language>) -> &'static str {
+    language.map_or(say!("System", "Sistema", "Sistema", "System"), Language::name)
+}
 
 #[derive(Default)]
 pub struct SettingsEditor {
@@ -25,6 +42,8 @@ pub struct SettingsEditor {
     /// Windows asks, or the helper is being installed or removed.
     helper: bool,
     helper_failed: bool,
+    /// The list of the languages is open, with this one marked for the keyboard.
+    pub languages: Option<usize>,
     /// How much of a new version was there the last time, for the bar that closes after it.
     pub downloaded: u8,
 }
@@ -58,21 +77,30 @@ impl Main {
 
     /// Lets the controllers of OpenRGB light this device, or stops them.
     pub fn borrowed_row(&self, borrowed: &Borrowed, theme: Theme, cx: &mut Context<Self>) -> Div {
-        const LABEL: &str = "Lights with OpenRGB's controllers";
+        let label = say!(
+            "Lights with OpenRGB's controllers",
+            "Luzes com os controladores do OpenRGB",
+            "Luces con los controladores de OpenRGB",
+            "Beleuchtung mit den Controllern von OpenRGB"
+        );
         let on = borrowed.state != BorrowedState::Off;
         let products = borrowed.products.clone();
         let toggle =
-            switch("borrowed", LABEL, on, theme).on_click(cx.listener(move |this, _, _, cx| {
+            switch("borrowed", label, on, theme).on_click(cx.listener(move |this, _, _, cx| {
                 if !this.settings.saving {
                     this.save(Request::SetBorrowed { products: products.clone(), on: !on }, cx);
                 }
             }));
-        let row = settings_row(LABEL, Some(wording::borrowed(&borrowed.state).into()), theme);
+        let row = settings_row(label, Some(wording::borrowed(&borrowed.state).into()), theme);
         let retry = matches!(borrowed.state, BorrowedState::InUse(_) | BorrowedState::Failed(_));
         row.when(retry, |row| {
             row.child(
-                quiet_button("borrowed-retry", "Try again", theme)
-                    .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx))),
+                quiet_button(
+                    "borrowed-retry",
+                    say!("Try again", "Tentar de novo", "Reintentar", "Erneut versuchen"),
+                    theme,
+                )
+                .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx))),
             )
         })
         .child(toggle)
@@ -101,6 +129,7 @@ impl Main {
         }
         let Agent::Connected(snapshot) = &mut self.agent else { return };
         change(&mut snapshot.settings);
+        wording::follow(&snapshot.settings);
         let request = Request::SetSettings(snapshot.settings);
         self.save(request, cx);
     }
@@ -140,20 +169,41 @@ impl Main {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        const LABEL: &str = "Lights and fans inside the computer";
+        let label = say!(
+            "Lights and fans inside the computer",
+            "Luzes e ventoinhas dentro do computador",
+            "Luces y ventiladores dentro del ordenador",
+            "Beleuchtung und Lüfter im Computer"
+        );
         let hint = match (self.settings.helper, self.settings.helper_failed) {
-            (true, _) => "Waiting for Windows.".into(),
-            (_, true) => "That did not work. Try again.".into(),
+            (true, _) => say!(
+                "Waiting for Windows.",
+                "Aguardando o Windows.",
+                "Esperando a Windows.",
+                "Warten auf Windows."
+            )
+            .into(),
+            (_, true) => say!(
+                "That did not work. Try again.",
+                "Isso não funcionou. Tente de novo.",
+                "No funcionó. Inténtalo de nuevo.",
+                "Das hat nicht funktioniert. Versuchen Sie es erneut."
+            )
+            .into(),
             _ => wording::helper(snapshot)?,
         };
-        let row = settings_row(LABEL, Some(hint.into()), theme);
+        let row = settings_row(label, Some(hint.into()), theme);
         let repair = matches!(snapshot.helper, HelperState::Outdated | HelperState::Failed(_));
         let row = row.when(repair, |row| {
-            let button = quiet_button("helper-repair", "Install again", theme);
+            let button = quiet_button(
+                "helper-repair",
+                say!("Install again", "Instalar de novo", "Reinstalar", "Neu installieren"),
+                theme,
+            );
             row.child(button.on_click(cx.listener(|this, _, _, cx| this.change_helper(true, cx))))
         });
         let on = snapshot.helper != HelperState::Off;
-        let switch = switch("helper", LABEL, on, theme)
+        let switch = switch("helper", label, on, theme)
             .on_click(cx.listener(move |this, _, _, cx| this.change_helper(!on, cx)));
         Some(row.child(switch))
     }
@@ -260,8 +310,20 @@ impl Main {
                     this.change_settings(|s| s.palette = palette, cx);
                 }))
         });
-        settings_row("Colors", Some("Light or dark follows the system".into()), theme)
-            .child(div().flex().flex_none().gap(px(4.)).children(choices))
+        settings_row(
+            say!("Colors", "Cores", "Colores", "Farben"),
+            Some(
+                say!(
+                    "Light or dark follows the system",
+                    "Claro ou escuro segue o sistema",
+                    "Claro u oscuro según el sistema",
+                    "Hell oder dunkel folgt dem System"
+                )
+                .into(),
+            ),
+            theme,
+        )
+        .child(div().flex().flex_none().gap(px(4.)).children(choices))
     }
 
     /// A choice that is on or off.
@@ -279,19 +341,159 @@ impl Main {
         settings_row(label, hint, theme).child(switch)
     }
 
+    fn language_row(&self, current: Option<Language>, theme: Theme, cx: &mut Context<Self>) -> Div {
+        let label = say!("Language", "Idioma", "Idioma", "Sprache");
+        let shown = language_name(current);
+        let open = self.settings.languages;
+        let corner = if theme.is_stage() { 10. } else { 8. };
+        let field = control("language", label.into(), theme)
+            .role(Role::ComboBox)
+            .aria_value(shown)
+            .aria_expanded(open.is_some())
+            .flex()
+            .items_center()
+            .justify_between()
+            .w(px(LIST))
+            .h(px(32.))
+            .pl(px(12.))
+            .pr(px(8.))
+            .rounded(px(corner))
+            .bg(theme.fill)
+            .border_color(gpui::transparent_black())
+            .text_size(px(13.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(touch(true, corner, theme))
+            .child(shown)
+            .child(icon("down.svg", 16., theme.text_muted))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                // The list covers the window, so with it open this comes from the keyboard.
+                match this.settings.languages.take() {
+                    Some(at) => this.choose_language(LANGUAGES[at], cx),
+                    None => this.settings.languages = Some(language_at(current)),
+                }
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                let at = this.settings.languages;
+                let to = match (event.keystroke.key.as_str(), at) {
+                    ("up" | "down", None) => language_at(current),
+                    ("up", Some(at)) => at.saturating_sub(1),
+                    ("down", Some(at)) => (at + 1).min(LANGUAGES.len() - 1),
+                    _ => return,
+                };
+                this.settings.languages = Some(to);
+                cx.stop_propagation();
+                cx.notify();
+            }));
+        let list = open.map(|at| self.language_list(current, at, theme, cx));
+        let field = div().relative().flex_none().child(field).children(list);
+        settings_row(label, None, theme).child(field)
+    }
+
+    /// Over everything else. A click beside it only closes it.
+    fn language_list(
+        &self,
+        current: Option<Language>,
+        at: usize,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let options = LANGUAGES.into_iter().enumerate().map(|(i, language)| {
+            let name = language_name(language);
+            let (chosen, marked) = (language == current, i == at);
+            div()
+                .id(name)
+                .role(Role::ListBoxOption)
+                .aria_label(name)
+                .aria_selected(chosen)
+                .flex()
+                .items_center()
+                .justify_between()
+                .h(px(32.))
+                .px(px(8.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .when(marked, |s| s.bg(theme.fill))
+                .child(name)
+                .when(chosen, |s| s.child(icon("check.svg", 16., theme.text)))
+                .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                    if this.settings.languages.is_some_and(|at| at != i) {
+                        this.settings.languages = Some(i);
+                        cx.notify();
+                    }
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.languages = None;
+                    this.choose_language(language, cx);
+                    cx.notify();
+                }))
+        });
+        let shadow = BoxShadow {
+            color: gpui::black().opacity(0.18),
+            offset: point(px(0.), px(6.)),
+            blur_radius: px(20.),
+            spread_radius: px(0.),
+            inset: false,
+        };
+        let list = div()
+            .id("languages")
+            .role(Role::ListBox)
+            .occlude()
+            .w(px(LIST))
+            .p(px(4.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.surface)
+            .shadow(vec![shadow])
+            .text_color(theme.text)
+            .text_size(px(13.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .children(options);
+        let beside = div().w(self.size.width).h(self.size.height).occlude().on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                this.settings.languages = None;
+                cx.notify();
+            }),
+        );
+        let beside = anchored().position(point(px(0.), px(0.))).child(beside);
+        let list = anchored().snap_to_window_with_margin(px(8.)).child(list);
+        div()
+            .absolute()
+            .top(px(36.))
+            .left_0()
+            .child(deferred(beside).with_priority(1))
+            .child(deferred(list).with_priority(2))
+    }
+
+    fn choose_language(&mut self, language: Option<Language>, cx: &mut Context<Self>) {
+        self.change_settings(|s| s.language = language, cx);
+    }
+
     /// `None` where the start cannot be changed.
     pub fn startup_row(&self, theme: Theme, cx: &mut Context<Self>) -> Option<Div> {
-        const LABEL: &str = "Start with the system";
+        let label = say!(
+            "Start with the system",
+            "Iniciar com o sistema",
+            "Iniciar con el sistema",
+            "Mit dem System starten"
+        );
         let on = self.settings.startup?;
         let start =
-            switch("startup", LABEL, on, theme).on_click(cx.listener(move |this, _, _, cx| {
+            switch("startup", label, on, theme).on_click(cx.listener(move |this, _, _, cx| {
                 if !this.settings.saving {
                     this.settings.startup = Some(!on);
                     this.save(Request::SetStartup { on: !on }, cx);
                 }
             }));
-        let hint = "Runs in the background, with an icon beside the clock";
-        Some(settings_row(LABEL, Some(hint.into()), theme).child(start))
+        let hint = say!(
+            "Runs in the background, with an icon beside the clock",
+            "Roda em segundo plano, com um ícone ao lado do relógio",
+            "Se ejecuta en segundo plano, con un icono junto al reloj",
+            "Läuft im Hintergrund, mit einem Symbol neben der Uhr"
+        );
+        Some(settings_row(label, Some(hint.into()), theme).child(start))
     }
 
     pub fn tray_row(
@@ -300,30 +502,77 @@ impl Main {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let hint = "A click on the icon beside the clock opens a small panel. A double click opens \
-                    this window";
+        let hint = say!(
+            "A click on the icon beside the clock opens a small panel. A double click \
+                     opens this window",
+            "Um clique no ícone ao lado do relógio abre um pequeno painel. Um clique duplo \
+                     abre esta janela",
+            "Un clic en el icono junto al reloj abre un pequeño panel. Un doble clic abre \
+                     esta ventana",
+            "Ein Klick auf das Symbol neben der Uhr öffnet ein kleines Panel. Ein \
+                     Doppelklick öffnet dieses Fenster"
+        );
         let change = |s: &mut Settings| s.tray_panel = !s.tray_panel;
         HAS_TRAY.then(|| {
-            self.setting("Tray panel", Some(hint.into()), settings.tray_panel, change, theme, cx)
+            self.setting(
+                say!(
+                    "Tray panel",
+                    "Painel da bandeja",
+                    "Panel de la bandeja",
+                    "Panel im Infobereich"
+                ),
+                Some(hint.into()),
+                settings.tray_panel,
+                change,
+                theme,
+                cx,
+            )
         })
     }
 
     pub fn notify_row(&self, settings: Settings, theme: Theme, cx: &mut Context<Self>) -> Div {
-        let hint = "Each device has its own limit on its page";
+        let hint = say!(
+            "Each device has its own limit on its page",
+            "Cada dispositivo tem seu limite na própria página",
+            "Cada dispositivo tiene su límite en su página",
+            "Jedes Gerät hat sein eigenes Limit auf seiner Seite"
+        );
         let change = |s: &mut Settings| s.notify = !s.notify;
-        self.setting("Show notifications", Some(hint.into()), settings.notify, change, theme, cx)
+        self.setting(
+            say!(
+                "Show notifications",
+                "Mostrar notificações",
+                "Mostrar notificaciones",
+                "Benachrichtigungen anzeigen"
+            ),
+            Some(hint.into()),
+            settings.notify,
+            change,
+            theme,
+            cx,
+        )
     }
 
     pub fn settings_page(&self, snapshot: &Snapshot, theme: Theme, cx: &mut Context<Self>) -> Div {
         let settings = snapshot.settings;
         let mut notifications = vec![self.notify_row(settings, theme, cx)];
         if settings.notify {
-            let early = format!(
-                "At about {} of use, once the pace of the device is known",
+            let early = say!(
+                [
+                    "At about {} of use, once the pace of the device is known",
+                    "Com cerca de {} de uso, quando o ritmo do dispositivo for conhecido",
+                    "Con unas {} de uso, cuando se conozca el ritmo del dispositivo",
+                    "Bei etwa {} Nutzung, sobald der Verbrauch des Geräts bekannt ist"
+                ],
                 hub_core::duration(Settings::EARLY)
             );
             notifications.push(self.setting(
-                "When a battery is full",
+                say!(
+                    "When a battery is full",
+                    "Quando uma bateria estiver cheia",
+                    "Cuando una batería esté completa",
+                    "Wenn ein Akku voll ist"
+                ),
                 None,
                 settings.notify_charged,
                 |s| s.notify_charged = !s.notify_charged,
@@ -331,7 +580,12 @@ impl Main {
                 cx,
             ));
             notifications.push(self.setting(
-                "When little time is left",
+                say!(
+                    "When little time is left",
+                    "Quando restar pouco tempo",
+                    "Cuando quede poco tiempo",
+                    "Wenn wenig Zeit bleibt"
+                ),
                 Some(early.into()),
                 settings.notify_early,
                 |s| s.notify_early = !s.notify_early,
@@ -340,11 +594,15 @@ impl Main {
             ));
         }
         let unknown = match snapshot.unknown.is_empty() {
-            true => vec![settings_row("None", None, theme)],
+            true => vec![settings_row(say!("None", "Nenhum", "Ninguno", "Keine"), None, theme)],
             false => snapshot.unknown.iter().map(|d| unknown_row(d, theme)).collect(),
         };
-        let search = quiet_button("search-again", "Search again", theme)
-            .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx)));
+        let search = quiet_button(
+            "search-again",
+            say!("Search again", "Procurar de novo", "Buscar de nuevo", "Erneut suchen"),
+            theme,
+        )
+        .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx)));
         let section = |title: &'static str, rows: Vec<Div>| {
             let rows = group(rows.into_iter().map(IntoElement::into_any_element), theme);
             if !theme.is_stage() {
@@ -369,21 +627,35 @@ impl Main {
         let mut appearance =
             vec![self.designs(settings, theme, cx), self.palettes(settings.palette, theme, cx)];
         appearance.extend(self.tray_row(settings, theme, cx));
-        let about = settings_row(APP_NAME, Some("Free software under the GPL-3.0".into()), theme)
-            .child(muted(env!("CARGO_PKG_VERSION"), theme));
+        let mut general = vec![self.language_row(settings.language, theme, cx)];
+        general.extend(self.startup_row(theme, cx));
+        let about = settings_row(
+            APP_NAME,
+            Some(
+                say!(
+                    "Free software under the GPL-3.0",
+                    "Software livre sob a GPL-3.0",
+                    "Software libre bajo la GPL-3.0",
+                    "Freie Software unter der GPL-3.0"
+                )
+                .into(),
+            ),
+            theme,
+        )
+        .child(muted(env!("CARGO_PKG_VERSION"), theme));
         div()
             .flex()
             .flex_col()
-            .child(section("Appearance", appearance))
-            .children(self.startup_row(theme, cx).map(|row| section("General", vec![row])))
+            .child(section(say!("Appearance", "Aparência", "Apariencia", "Darstellung"), appearance))
+            .child(section(say!("General", "Geral", "General", "Allgemein"), general))
             // Near the top, as the sidebar leads here when there is a new version.
-            .child(section("Updates", self.update_rows(snapshot, theme, cx)))
+            .child(section(say!("Updates", "Atualizações", "Actualizaciones", "Updates"), self.update_rows(snapshot, theme, cx)))
             .children(
                 self.helper_row(snapshot, theme, cx)
-                    .map(|row| section("Inside the computer", vec![row])),
+                    .map(|row| section(say!("Inside the computer", "Dentro do computador", "Dentro del ordenador", "Im Computer"), vec![row])),
             )
-            .child(section("Notifications", notifications))
-            .child(section("Unknown devices", unknown))
+            .child(section(say!("Notifications", "Notificações", "Notificaciones", "Benachrichtigungen"), notifications))
+            .child(section(say!("Unknown devices", "Dispositivos desconhecidos", "Dispositivos desconocidos", "Unbekannte Geräte"), unknown))
             .child(
                 div()
                     .flex()
@@ -393,14 +665,14 @@ impl Main {
                     .ml(px(4.))
                     .child(
                         small(
-                            "Connected, but without a battery or lights that can be used here.",
+                            say!("Connected, but without a battery or lights that can be used here.", "Conectados, mas sem bateria ou luzes que possam ser usadas aqui.", "Conectados, pero sin batería ni luces que se puedan usar aquí.", "Verbunden, aber ohne Akku oder Beleuchtung, die hier genutzt werden können."),
                             theme,
                         )
                         .flex_1(),
                     )
                     .child(search),
             )
-            .child(section("About", vec![about]))
+            .child(section(say!("About", "Sobre", "Acerca de", "Info"), vec![about]))
     }
 }
 

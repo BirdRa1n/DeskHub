@@ -8,7 +8,9 @@ use gpui::{
     SharedString, Stateful, Window, div, linear_color_stop, linear_gradient, prelude::*, px,
     relative,
 };
-use hub_core::{DeviceState, Effect, LightStatus, Lighting, Lights, Path, Rgb, Supported, frame};
+use hub_core::{
+    DeviceState, Effect, LightStatus, Lighting, Lights, Path, Rgb, Supported, frame, say,
+};
 use hub_ipc::{Request, Response};
 
 use crate::device_page::{arrow, percent_text};
@@ -22,20 +24,22 @@ use crate::{Drag, Main, Page, assets, wording};
 
 const PREVIEW: Duration = Duration::from_secs(6);
 
-const SWATCHES: [(u32, &str); 12] = [
-    (0xFF3B30, "Red"),
-    (0xFF7A1A, "Orange"),
-    (0xFFC400, "Amber"),
-    (0xB6E01F, "Lime"),
-    (0x22C55E, "Green"),
-    (0x14C8B0, "Teal"),
-    (0x19B5FF, "Cyan"),
-    (0x2F6BFF, "Blue"),
-    (0x7A4DFF, "Violet"),
-    (0xD43CFF, "Magenta"),
-    (0xFF3D8B, "Pink"),
-    (0xFFFFFF, "White"),
-];
+fn swatch_colors() -> [(u32, &'static str); 12] {
+    [
+        (0xFF3B30, say!("Red", "Vermelho", "Rojo", "Rot")),
+        (0xFF7A1A, say!("Orange", "Laranja", "Naranja", "Orange")),
+        (0xFFC400, say!("Amber", "Âmbar", "Ámbar", "Bernstein")),
+        (0xB6E01F, say!("Lime", "Lima", "Lima", "Limette")),
+        (0x22C55E, say!("Green", "Verde", "Verde", "Grün")),
+        (0x14C8B0, say!("Teal", "Verde-azulado", "Verde azulado", "Blaugrün")),
+        (0x19B5FF, say!("Cyan", "Ciano", "Cian", "Cyan")),
+        (0x2F6BFF, say!("Blue", "Azul", "Azul", "Blau")),
+        (0x7A4DFF, say!("Violet", "Violeta", "Violeta", "Violett")),
+        (0xD43CFF, say!("Magenta", "Magenta", "Magenta", "Magenta")),
+        (0xFF3D8B, say!("Pink", "Rosa", "Rosa", "Rosa")),
+        (0xFFFFFF, say!("White", "Branco", "Blanco", "Weiß")),
+    ]
+}
 
 #[derive(Default)]
 pub struct LightEditor {
@@ -200,8 +204,17 @@ impl Main {
             return page.child(Self::follows_desk(cx).draw(theme).mt(px(14.)));
         }
         let release = lighting.map(|_| {
-            quiet_button("release", "Leave lights alone", theme)
-                .on_click(cx.listener(|this, _, _, cx| this.set_lighting(None, cx)))
+            quiet_button(
+                "release",
+                say!(
+                    "Leave lights alone",
+                    "Não controlar as luzes",
+                    "No controlar las luces",
+                    "Beleuchtung nicht steuern"
+                ),
+                theme,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.set_lighting(None, cx)))
         });
         let available = |effect| is_available(effect, device, lights);
         let hint = wording::lighting_cost(lights, lighting).into();
@@ -238,10 +251,10 @@ impl Main {
         };
         Notice {
             glyph: "desk.svg",
-            title: "Follows the desk".into(),
-            advice: "One effect for all devices is on. Turn it off there to choose here.".into(),
+            title: say!("Follows the desk", "Segue a mesa", "Sigue al escritorio", "Folgt dem Schreibtisch").into(),
+            advice: say!("One effect for all devices is on. Turn it off there to choose here.", "Um efeito para todos os dispositivos está ligado. Desligue-o lá para escolher aqui.", "Hay un efecto activo para todos los dispositivos. Desactívalo allí para elegir aquí.", "Ein Effekt für alle Geräte ist aktiv. Schalten Sie ihn dort aus, um hier zu wählen.").into(),
             alert: false,
-            act: Some(("Open the desk", Rc::new(act))),
+            act: Some((say!("Open the desk", "Abrir a mesa", "Abrir el escritorio", "Schreibtisch öffnen"), Rc::new(act))),
         }
     }
 
@@ -259,8 +272,13 @@ impl Main {
             let track = self.percent_slider(label, drag, value, theme, cx);
             column_row(label, track, percent_text(value))
         };
-        let brightness = slider("Brightness", Drag::Brightness, lighting.brightness);
-        let speed = slider("Speed", Drag::Speed, lighting.speed);
+        let brightness = slider(
+            say!("Brightness", "Brilho", "Brillo", "Helligkeit"),
+            Drag::Brightness,
+            lighting.brightness,
+        );
+        let speed =
+            slider(say!("Speed", "Velocidade", "Velocidad", "Tempo"), Drag::Speed, lighting.speed);
         let color = div()
             .flex()
             .flex_col()
@@ -292,14 +310,23 @@ impl Main {
         cx: &mut Context<Self>,
     ) -> [Room; 4] {
         let has = |part: fn(Supported) -> bool| supported.is_some_and(part);
-        let colors =
-            settings_row("Color", None, theme).child(swatches(lighting.color, 32., theme, cx));
-        let custom = settings_row("Custom color", None, theme)
-            .child(self.hue_bar(lighting.color, theme, cx))
-            .child(self.hex_field(lighting.color, theme, cx));
+        let colors = settings_row(say!("Color", "Cor", "Color", "Farbe"), None, theme)
+            .child(swatches(lighting.color, 32., theme, cx));
+        let custom = settings_row(
+            say!("Custom color", "Cor personalizada", "Color personalizado", "Eigene Farbe"),
+            None,
+            theme,
+        )
+        .child(self.hue_bar(lighting.color, theme, cx))
+        .child(self.hex_field(lighting.color, theme, cx));
         let mut row = |label, drag, value| self.percent_row(label, drag, value, theme, cx);
-        let brightness = row("Brightness", Drag::Brightness, lighting.brightness);
-        let speed = row("Speed", Drag::Speed, lighting.speed);
+        let brightness = row(
+            say!("Brightness", "Brilho", "Brillo", "Helligkeit"),
+            Drag::Brightness,
+            lighting.brightness,
+        );
+        let speed =
+            row(say!("Speed", "Velocidade", "Velocidad", "Tempo"), Drag::Speed, lighting.speed);
         [
             line("colors", has(|s| s.color), colors, theme),
             line("custom", has(|s| s.color), custom, theme),
@@ -350,7 +377,11 @@ impl Main {
     }
 
     pub fn play_button(&self, theme: Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let label = if self.lights.preview.is_some() { "Stop preview" } else { "See it move" };
+        let label = if self.lights.preview.is_some() {
+            say!("Stop preview", "Parar prévia", "Detener vista previa", "Vorschau stoppen")
+        } else {
+            say!("See it move", "Ver em movimento", "Ver en movimiento", "In Bewegung sehen")
+        };
         quiet_button("play", label, theme).on_click(cx.listener(|this, _, _, cx| this.play(cx)))
     }
 
@@ -394,7 +425,12 @@ impl Main {
                 }))
             } else {
                 choice
-                    .aria_label(format!("{label}, not available here"))
+                    .aria_label(say!([
+                        "{label}, not available here",
+                        "{label}, não disponível aqui",
+                        "{label}, no disponible aquí",
+                        "{label}, hier nicht verfügbar"
+                    ]))
                     .tab_stop(false)
                     .cursor_default()
                     .opacity(0.4)
@@ -432,7 +468,11 @@ impl Main {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child("Effect"))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(say!("Effect", "Efeito", "Efecto", "Effekt")),
+                            )
                             .child(small(hint, theme)),
                     )
                     .children(release),
@@ -503,7 +543,7 @@ impl Main {
         div()
             .id("hue")
             .role(Role::Slider)
-            .aria_label("Hue")
+            .aria_label(say!("Hue", "Matiz", "Tono", "Farbton"))
             .aria_numeric_value((hue * 360.).round())
             .aria_min_numeric_value(0.)
             .aria_max_numeric_value(360.)
@@ -552,25 +592,35 @@ impl Main {
             Some(typed) => format!("#{typed}_"),
             None => format!("#{}", color.hex()),
         };
-        control("hex", "Color code, six hexadecimal digits".into(), theme)
-            .role(Role::TextInput)
-            .aria_value(SharedString::from(text.clone()))
-            .cursor_text()
-            .flex()
-            .flex_none()
-            .items_center()
-            .w(px(88.))
-            .h(px(30.))
-            .px(px(10.))
-            .rounded(px(8.))
-            .border_color(theme.fill)
-            .bg(theme.fill)
-            .font_weight(FontWeight::SEMIBOLD)
-            .focus(|s| s.border_color(theme.accent))
-            .child(text)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                this.type_color(event, cx);
-            }))
+        control(
+            "hex",
+            say!(
+                "Color code, six hexadecimal digits",
+                "Código da cor, seis dígitos hexadecimais",
+                "Código de color, seis dígitos hexadecimales",
+                "Farbcode, sechs hexadezimale Ziffern"
+            )
+            .into(),
+            theme,
+        )
+        .role(Role::TextInput)
+        .aria_value(SharedString::from(text.clone()))
+        .cursor_text()
+        .flex()
+        .flex_none()
+        .items_center()
+        .w(px(88.))
+        .h(px(30.))
+        .px(px(10.))
+        .rounded(px(8.))
+        .border_color(theme.fill)
+        .bg(theme.fill)
+        .font_weight(FontWeight::SEMIBOLD)
+        .focus(|s| s.border_color(theme.accent))
+        .child(text)
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            this.type_color(event, cx);
+        }))
     }
 }
 
@@ -580,7 +630,7 @@ pub fn line(id: &'static str, open: bool, row: Div, theme: Theme) -> Room {
 }
 
 fn swatches(current: Rgb, size: f32, theme: Theme, cx: &mut Context<Main>) -> Div {
-    div().flex().flex_none().gap(px(4.)).children(SWATCHES.map(|(value, name)| {
+    div().flex().flex_none().gap(px(4.)).children(swatch_colors().map(|(value, name)| {
         let color = Rgb((value >> 16) as u8, (value >> 8) as u8, value as u8);
         let selected = color == current;
         control(name, name.into(), theme)

@@ -3,10 +3,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::wording;
 use gpui::{
     Bounds, Canvas, Hsla, PathBuilder, Pixels, Point, Window, canvas, fill, point, px, size,
 };
-use hub_core::{SAMPLE_INTERVAL, Sample};
+use hub_core::{SAMPLE_INTERVAL, Sample, say};
 use jiff::{Timestamp, Zoned};
 
 use crate::theme::Theme;
@@ -23,9 +24,9 @@ impl Range {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Day => "24 hours",
-            Self::Week => "7 days",
-            Self::Month => "30 days",
+            Self::Day => say!("24 hours", "24 horas", "24 horas", "24 Stunden"),
+            Self::Week => say!("7 days", "7 dias", "7 días", "7 Tage"),
+            Self::Month => say!("30 days", "30 dias", "30 días", "30 Tage"),
         }
     }
 
@@ -39,17 +40,20 @@ impl Range {
 
     /// Evenly spaced labels, from the oldest to now.
     pub fn axis(self, now: &Zoned) -> Vec<String> {
-        let (steps, format, last) = match self {
-            Self::Day => (6, "%H:%M", "now"),
-            Self::Week => (7, "%a", "today"),
-            Self::Month => (5, "%b %-d", "today"),
+        let hour = |at: &Zoned| at.strftime("%H:%M").to_string();
+        let (steps, format, last): (_, fn(&Zoned) -> String, _) = match self {
+            Self::Day => (6, hour, say!("now", "agora", "ahora", "jetzt")),
+            Self::Week => {
+                (7, |at| wording::weekday(at).into(), say!("today", "hoje", "hoy", "heute"))
+            }
+            Self::Month => (5, wording::day, say!("today", "hoje", "hoy", "heute")),
         };
         let end = now.timestamp().as_second();
         let step = self.seconds() as i64 / steps;
         (1..=steps)
             .rev()
             .filter_map(|n| local(end - n * step, now))
-            .map(|at| at.strftime(format).to_string())
+            .map(|at| format(&at))
             .chain([last.to_owned()])
             .collect()
     }
@@ -83,12 +87,14 @@ pub fn level_at(samples: &[Sample], at: u64) -> Option<u8> {
 pub fn describe(samples: &[Sample], range: Range, fraction: f32, now: &Zoned) -> String {
     let end = now.timestamp().as_second();
     let back = (f64::from(1. - fraction) * range.seconds() as f64) as i64;
-    let level = level_at(samples, (end - back).max(0) as u64)
-        .map_or("No reading".into(), |percent| format!("{percent}%"));
+    let level = level_at(samples, (end - back).max(0) as u64).map_or(
+        say!("No reading", "Sem leitura", "Sin lectura", "Kein Messwert").into(),
+        |percent| format!("{percent}%"),
+    );
     let when = match (back, local(end - back, now)) {
-        (0..60, _) | (_, None) => "now".into(),
+        (0..60, _) | (_, None) => say!("now", "agora", "ahora", "jetzt").into(),
         (_, Some(at)) if at.date() == now.date() => at.strftime("%H:%M").to_string(),
-        (_, Some(at)) => at.strftime("%b %-d, %H:%M").to_string(),
+        (_, Some(at)) => format!("{}, {}", wording::day(&at), at.strftime("%H:%M")),
     };
     format!("{level}, {when}")
 }

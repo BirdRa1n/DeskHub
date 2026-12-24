@@ -4,7 +4,7 @@ use gpui::{
     AnimationExt, AnyElement, App, Context, Div, FontWeight, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, Role, SharedString, Stateful, Window, div, prelude::*, px,
 };
-use hub_core::{AlertRule, Design, DeviceState, Level, Rgb, Status};
+use hub_core::{AlertRule, Design, DeviceState, Level, Rgb, Status, say};
 use hub_ipc::{Request, Response};
 use jiff::Zoned;
 
@@ -186,16 +186,19 @@ impl Main {
     }
 
     pub fn tabs(&self, theme: Theme, cx: &mut Context<Self>) -> Div {
-        let tabs =
-            [("Battery", Tab::Battery), ("Lighting", Tab::Lighting)].map(|(label, target)| {
-                option(label, self.tab() == target, theme).role(Role::Tab).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.tab = Some(target);
-                        this.stop_preview(cx);
-                        cx.notify();
-                    },
-                ))
-            });
+        let tabs = [
+            (say!("Battery", "Bateria", "Batería", "Akku"), Tab::Battery),
+            (say!("Lighting", "Iluminação", "Iluminación", "Beleuchtung"), Tab::Lighting),
+        ]
+        .map(|(label, target)| {
+            option(label, self.tab() == target, theme).role(Role::Tab).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.tab = Some(target);
+                    this.stop_preview(cx);
+                    cx.notify();
+                },
+            ))
+        });
         segments("tabs", Some(self.tab() as usize), tabs, theme)
     }
 
@@ -207,7 +210,7 @@ impl Main {
             // Fails only when the window was closed meanwhile.
             let _ = main.update(cx, |_, cx| Self::refresh(cx));
         };
-        ("Try again", Rc::new(act))
+        (say!("Try again", "Tentar de novo", "Reintentar", "Erneut versuchen"), Rc::new(act))
     }
 
     pub fn battery_notice(device: &DeviceState, cx: &mut Context<Self>) -> Option<Notice> {
@@ -248,7 +251,7 @@ impl Main {
                         ),
                 )
                 .child(group(life_rows(device, &now, theme), theme).mt(px(14.)))
-                .child(caption("Alerts", theme))
+                .child(caption(say!("Alerts", "Avisos", "Avisos", "Warnungen"), theme))
                 .child(group(self.alert_rows(device, theme, cx), theme)),
             None => page.child(
                 card(theme)
@@ -265,7 +268,12 @@ impl Main {
                             .font_weight(FontWeight::SEMIBOLD)
                             .children(match device.status {
                                 Status::PluggedIn | Status::Checking => Some(title),
-                                _ if device.has_battery() => Some("No level read yet"),
+                                _ if device.has_battery() => Some(say!(
+                                    "No level read yet",
+                                    "Nenhum nível lido ainda",
+                                    "Aún no se ha leído el nivel",
+                                    "Noch kein Stand gelesen"
+                                )),
                                 _ => None, // the notice above says it all
                             }),
                     ),
@@ -276,7 +284,11 @@ impl Main {
     fn level_card(&self, device: &DeviceState, level: Level, now: &Zoned, theme: Theme) -> Div {
         let seen = wording::seen(device, now).unwrap_or_default();
         let current = device.status == Status::Active;
-        let read = if current { "Read" } else { "Last read" };
+        let read = if current {
+            say!("Read", "Lido", "Leído", "Gelesen")
+        } else {
+            say!("Last read", "Última leitura", "Última lectura", "Zuletzt gelesen")
+        };
         card(theme)
             .flex()
             .flex_none()
@@ -327,7 +339,13 @@ impl Main {
         let tip = self.cursor.map(|at| (at, chart::describe(&samples, self.range, at, now)));
         let label: SharedString = match &tip {
             Some((_, text)) => text.clone().into(),
-            None => "Battery history. Use the arrow keys to read values.".into(),
+            None => say!(
+                "Battery history. Use the arrow keys to read values.",
+                "Histórico da bateria. Use as setas para ler os valores.",
+                "Historial de la batería. Usa las flechas para leer los valores.",
+                "Akkuverlauf. Lesen Sie die Werte mit den Pfeiltasten."
+            )
+            .into(),
         };
         let low = device.is_low() && !theme.is_stage();
         let end = now.timestamp().as_second().max(0) as u64;
@@ -365,7 +383,12 @@ impl Main {
                     .items_center()
                     .justify_between()
                     .mb(px(14.))
-                    .child(div().font_weight(FontWeight::BOLD).child("History"))
+                    .child(div().font_weight(FontWeight::BOLD).child(say!(
+                        "History",
+                        "Histórico",
+                        "Historial",
+                        "Verlauf"
+                    )))
                     .child(segments("ranges", at, ranges, theme)),
             )
             .child(
@@ -447,7 +470,12 @@ impl Main {
     ) -> [Stateful<Div>; 3] {
         let rule = self.rule(device);
         let track = Slider {
-            label: "Alert when it reaches",
+            label: say!(
+                "Alert when it reaches",
+                "Avisar ao chegar em",
+                "Avisar al llegar a",
+                "Warnen bei Erreichen von"
+            ),
             value: rule.percent,
             min: AlertRule::MIN,
             max: AlertRule::MAX,
@@ -463,18 +491,36 @@ impl Main {
                     this.save_rule(cx);
                 }
             }));
-        let notify = switch("notify", "Show a notification", rule.notify, theme).on_click(
-            cx.listener(|this, _, _, cx| {
-                this.change_rule(|r| r.notify = !r.notify, cx);
-                this.save_rule(cx);
-            }),
-        );
-        let once = switch("once", "Alert once per discharge", rule.once, theme).on_click(
-            cx.listener(|this, _, _, cx| {
-                this.change_rule(|r| r.once = !r.once, cx);
-                this.save_rule(cx);
-            }),
-        );
+        let notify = switch(
+            "notify",
+            say!(
+                "Show a notification",
+                "Mostrar uma notificação",
+                "Mostrar una notificación",
+                "Benachrichtigung anzeigen"
+            ),
+            rule.notify,
+            theme,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.change_rule(|r| r.notify = !r.notify, cx);
+            this.save_rule(cx);
+        }));
+        let once = switch(
+            "once",
+            say!(
+                "Alert once per discharge",
+                "Avisar uma vez por descarga",
+                "Avisar una vez por descarga",
+                "Einmal pro Entladung warnen"
+            ),
+            rule.once,
+            theme,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.change_rule(|r| r.once = !r.once, cx);
+            this.save_rule(cx);
+        }));
         [level, notify, once]
     }
 
@@ -486,18 +532,67 @@ impl Main {
     ) -> Vec<AnyElement> {
         let [level, notify, once] = self.alert_controls(device, theme, cx);
         let value = percent_text(self.rule(device).percent);
-        let once_hint = format!("Otherwise, again at every {}% lost", AlertRule::REPEAT_STEP);
+        let once_hint = say!(
+            [
+                "Otherwise, again at every {}% lost",
+                "Senão, de novo a cada {}% perdidos",
+                "Si no, de nuevo cada {}% perdido",
+                "Sonst erneut nach je {}% Verlust"
+            ],
+            AlertRule::REPEAT_STEP
+        );
         let limit_hint = if device.coarse {
-            "The dashed line in the chart. This device reports its level in steps of 10%."
+            say!(
+                "The dashed line in the chart. This device reports its level in steps of 10%.",
+                "A linha tracejada no gráfico. Este dispositivo informa o nível em passos de 10%.",
+                "La línea discontinua del gráfico. Este dispositivo informa de su nivel en \
+                     pasos del 10%.",
+                "Die gestrichelte Linie im Diagramm. Dieses Gerät meldet seinen Stand in \
+                     Schritten von 10%."
+            )
         } else {
-            "The dashed line in the chart"
+            say!(
+                "The dashed line in the chart",
+                "A linha tracejada no gráfico",
+                "La línea discontinua del gráfico",
+                "Die gestrichelte Linie im Diagramm"
+            )
         };
         let rows = [
-            settings_row("Alert when it reaches", Some(limit_hint.into()), theme)
-                .child(level)
-                .child(value),
-            settings_row("Show a notification", None, theme).child(notify),
-            settings_row("Alert once per discharge", Some(once_hint.into()), theme).child(once),
+            settings_row(
+                say!(
+                    "Alert when it reaches",
+                    "Avisar ao chegar em",
+                    "Avisar al llegar a",
+                    "Warnen bei Erreichen von"
+                ),
+                Some(limit_hint.into()),
+                theme,
+            )
+            .child(level)
+            .child(value),
+            settings_row(
+                say!(
+                    "Show a notification",
+                    "Mostrar uma notificação",
+                    "Mostrar una notificación",
+                    "Benachrichtigung anzeigen"
+                ),
+                None,
+                theme,
+            )
+            .child(notify),
+            settings_row(
+                say!(
+                    "Alert once per discharge",
+                    "Avisar uma vez por descarga",
+                    "Avisar una vez por descarga",
+                    "Einmal pro Entladung warnen"
+                ),
+                Some(once_hint.into()),
+                theme,
+            )
+            .child(once),
         ];
         rows.map(IntoElement::into_any_element).into()
     }

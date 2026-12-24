@@ -27,6 +27,7 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
+use hub_core::Settings;
 use hub_ipc::{Request, Response, Stream};
 
 use monitor::Monitor;
@@ -55,6 +56,7 @@ fn main() -> Result<()> {
         handle.open_window();
     }
     let monitor = Arc::new(Monitor::start()?);
+    speak(&monitor.settings());
     let watcher = monitor.clone();
     shell::watch_lock(move |locked| watcher.set_locked(locked));
     let chosen = monitor.clone();
@@ -80,6 +82,11 @@ fn main() -> Result<()> {
     let result = shell::run();
     last.release_fans();
     result
+}
+
+/// Takes over the language for the tray icon and the notifications.
+fn speak(settings: &Settings) {
+    settings.language(sys_locale::get_locale().as_deref()).set();
 }
 
 /// Ends the running agent, if any, and waits until its files are free.
@@ -149,6 +156,8 @@ fn serve(
         Request::SetFan { id, mode } => done(monitor.set_fan(id, mode)),
         Request::SetSettings(settings) => {
             monitor.set_settings(settings);
+            speak(&settings);
+            shell.translate_menu();
             updates.wake();
             Response::Ok
         }
