@@ -8,6 +8,7 @@ mod hid;
 mod lighting;
 mod part;
 mod power;
+mod update;
 
 pub use battery::{BatteryReading, Outcome};
 pub use desk::{Desk, Path, Place, Profile};
@@ -20,3 +21,4 @@ pub use lighting::{
 };
 pub use part::{HelperState, Part};
 pub use power::{Charge, Power, Settings, duration};
+pub use update::{NewVersion, Update, UpdateStep};

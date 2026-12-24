@@ -43,6 +43,10 @@ pub struct Settings {
     pub notify_charged: bool,
     /// Also when little time of use is left, before the limit of the device is reached.
     pub notify_early: bool,
+    /// Look for new versions of the app once a day.
+    pub update_search: bool,
+    /// Also install them, while the window is closed. Only after the user chose it.
+    pub update_install: bool,
 }
 
 impl Settings {
@@ -52,7 +56,13 @@ impl Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { notify: true, notify_charged: true, notify_early: true }
+        Self {
+            notify: true,
+            notify_charged: true,
+            notify_early: true,
+            update_search: true,
+            update_install: false,
+        }
     }
 }
 

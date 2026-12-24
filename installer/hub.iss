@@ -52,7 +52,6 @@ Name: "autostart"; Description: "{cm:Autostart}"; Check: not IsUpdate
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [Files]
-Source: "{#Source}\{#Agent}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\hub-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; Only installs its service when the user turns it on in the settings.
 Source: "{#Source}\hub-helper.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -61,6 +60,8 @@ Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreve
 Source: "..\crates\hub-openrgb\licenses\LGPL-2.1.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\NOTICE"; DestDir: "{app}"; DestName: "NOTICE.txt"; Flags: ignoreversion
 Source: "{#Notices}"; DestDir: "{app}"; DestName: "THIRD-PARTY.txt"; Flags: ignoreversion
+; Last, because its version is the one that counts for updates.
+Source: "{#Source}\{#Agent}"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
 Type: files; Name: "{userprograms}\{#OldName}.lnk"; Check: IsUpdate
@@ -77,11 +78,11 @@ Root: HKCU; Subkey: "{#RunKey}"; ValueType: string; ValueName: "{#AppName}"; Val
 [Run]
 Filename: "{app}\{#Agent}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 ; A silent update brings back the agent that it closed.
-Filename: "{app}\{#Agent}"; Parameters: "--background"; Flags: nowait; Check: ShouldRestart
+Filename: "{app}\{#Agent}"; Parameters: "{code:StartOptions}"; Flags: nowait; Check: ShouldRestart
 
 [Code]
 var
-  WasRunning: Boolean;
+  WasRunning, Installed: Boolean;
 
 function IsUpdate: Boolean;
 begin
@@ -92,6 +93,14 @@ end;
 function ShouldRestart: Boolean;
 begin
   Result := WasRunning and WizardSilent;
+end;
+
+{ The app sets OPENWINDOW when the user asked for the update in its window. }
+function StartOptions(Param: String): String;
+begin
+  Result := '--background';
+  if ExpandConstant('{param:OPENWINDOW|0}') = '1' then
+    Result := '';
 end;
 
 { Asks the installed agent, which speaks the same protocol as the one that is running.
@@ -107,27 +116,63 @@ begin
 end;
 
 { A file of a running program cannot be opened for writing. }
-function IsRunning: Boolean;
+function InUse(FileName: String): Boolean;
 var
-  Agent: String;
   Stream: TFileStream;
 begin
-  Agent := ExpandConstant('{app}\{#Agent}');
   Result := False;
-  if FileExists(Agent) then
+  if FileExists(FileName) then
     try
-      Stream := TFileStream.Create(Agent, fmOpenReadWrite or fmShareDenyNone);
+      Stream := TFileStream.Create(FileName, fmOpenReadWrite or fmShareDenyNone);
       Stream.Free;
     except
       Result := True;
     end;
 end;
 
+function IsRunning: Boolean;
+begin
+  Result := InUse(ExpandConstant('{app}\{#Agent}'));
+end;
+
+{ The first installed file that cannot be replaced. A window can take seconds to end. }
+function FirstInUse: String;
+var
+  Found: TFindRec;
+  Tries: Integer;
+begin
+  for Tries := 1 to 60 do
+  begin
+    Result := '';
+    if FindFirst(ExpandConstant('{app}\*'), Found) then
+      try
+        repeat
+          if (Found.Attributes and FILE_ATTRIBUTE_DIRECTORY = 0)
+            and InUse(ExpandConstant('{app}\') + Found.Name) then
+            Result := Found.Name;
+        until (Result <> '') or not FindNext(Found);
+      finally
+        FindClose(Found);
+      end;
+    if Result = '' then
+      Exit;
+    Sleep(250);
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   WasRunning := IsRunning;
   if not StopAgent then
-    Result := FmtMessage(CustomMessage('StillRunning'), ['{#AppName}']);
+    Result := FmtMessage(CustomMessage('StillRunning'), ['{#AppName}'])
+  else if WizardSilent then
+  begin
+    { Setup does not bring back what it replaced, so it only begins when it can finish. With a
+      user, it asks what to do instead. }
+    Result := FirstInUse;
+    if Result <> '' then
+      Result := FmtMessage(CustomMessage('StillRunning'), [Result]);
+  end;
 end;
 
 { Whether an entry starts this copy. One of another copy stays. }
@@ -141,11 +186,23 @@ procedure CurStepChanged(Step: TSetupStep);
 var
   Command: String;
 begin
+  if Step = ssPostInstall then
+    Installed := True;
   if (Step = ssPostInstall) and StartsThis('{#OldName}', Command) then
   begin
     RegWriteStringValue(HKCU, '{#RunKey}', '{#AppName}', Command);
     RegDeleteValue(HKCU, '{#RunKey}', '{#OldName}');
   end;
+end;
+
+{ A silent update that failed after closing the agent brings the old one back. }
+procedure DeinitializeSetup;
+var
+  Code: Integer;
+begin
+  if WasRunning and not Installed then
+    if WizardSilent and not IsRunning then
+      Exec(ExpandConstant('{app}\{#Agent}'), '--background', '', SW_HIDE, ewNoWait, Code);
 end;
 
 { Only the files of this program, as another one can use a folder with the same name. }
@@ -157,6 +214,9 @@ begin
   DeleteFile(Folder + '\joined.json');
   DeleteFile(Folder + '\settings.json');
   DeleteFile(Folder + '\history.txt');
+  DeleteFile(Folder + '\update.json');
+  DeleteFile(Folder + '\update.log');
+  DelTree(Folder + '\updates', True, True, True);
   DelTree(Folder + '\*.new', False, True, False);
   DelTree(Folder + '\*.json.broken', False, True, False);
   RemoveDir(Folder);

@@ -445,7 +445,7 @@ fn parse(line: &str) -> Option<(&str, Sample)> {
     Some((id, Sample { at, percent, charging }))
 }
 
-fn load<T: Default + DeserializeOwned>(path: &Path) -> T {
+pub fn load<T: Default + DeserializeOwned>(path: &Path) -> T {
     match fs::read(path) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(value) => return value,
@@ -462,7 +462,7 @@ fn load<T: Default + DeserializeOwned>(path: &Path) -> T {
 }
 
 /// Writes beside the file first, so a crash never leaves half of it.
-fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let new = path.with_extension("new");
     let mut file = File::create(&new)?;
     file.write_all(bytes)?;
@@ -472,7 +472,7 @@ fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// `HUB_DATA_DIR` replaces the default, for tests and portable use.
-fn data_dir() -> Option<PathBuf> {
+pub fn data_dir() -> Option<PathBuf> {
     let var = |name| env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     var("HUB_DATA_DIR").or_else(|| {
         let base = if cfg!(windows) {

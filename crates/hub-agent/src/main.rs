@@ -16,6 +16,7 @@ mod lights;
 mod monitor;
 mod programs;
 mod store;
+mod updates;
 
 use std::sync::Arc;
 use std::thread;
@@ -25,6 +26,7 @@ use anyhow::{Result, bail};
 use hub_ipc::{Request, Response, Stream};
 
 use monitor::Monitor;
+use updates::Updates;
 
 /// Lets the thread of a client that went away end.
 const MAX_WAIT: Duration = Duration::from_secs(60);
@@ -51,14 +53,18 @@ fn main() -> Result<()> {
     let monitor = Arc::new(Monitor::start()?);
     let watcher = monitor.clone();
     shell::watch_lock(move |locked| watcher.set_locked(locked));
-    let watcher = monitor.clone();
-    shell::watch_sleep(move || watcher.resumed());
+    let updates = Updates::start(monitor.clone())?;
+    let watcher = (monitor.clone(), updates.clone());
+    shell::watch_sleep(move || {
+        watcher.0.resumed();
+        watcher.1.wake();
+    });
     thread::spawn(move || {
         for stream in hub_ipc::incoming(&listener) {
-            let (handle, monitor) = (handle.clone(), monitor.clone());
+            let (handle, monitor, updates) = (handle.clone(), monitor.clone(), updates.clone());
             // One thread per client, so a stuck one cannot block the others.
             thread::spawn(move || {
-                if let Err(error) = serve(stream, &handle, &monitor) {
+                if let Err(error) = serve(stream, &handle, &monitor, &updates) {
                     eprintln!("client error: {error:#}");
                 }
             });
@@ -84,7 +90,12 @@ fn done(result: Result<(), String>) -> Response {
     result.map_or_else(Response::Error, |()| Response::Ok)
 }
 
-fn serve(mut stream: Stream, shell: &shell::Handle, monitor: &Monitor) -> Result<()> {
+fn serve(
+    mut stream: Stream,
+    shell: &shell::Handle,
+    monitor: &Monitor,
+    updates: &Updates,
+) -> Result<()> {
     let request = match hub_ipc::receive(&mut stream) {
         Ok(request) => request,
         Err(error) => return hub_ipc::send(&mut stream, &Response::Error(error.to_string())),
@@ -96,7 +107,7 @@ fn serve(mut stream: Stream, shell: &shell::Handle, monitor: &Monitor) -> Result
         },
         Request::Snapshot { after } => {
             let (revision, snapshot) = monitor.snapshot(after, MAX_WAIT);
-            Response::Snapshot { revision, snapshot }
+            Response::Snapshot { revision, snapshot: snapshot.into() }
         }
         Request::Refresh => {
             monitor.refresh();
@@ -124,10 +135,19 @@ fn serve(mut stream: Stream, shell: &shell::Handle, monitor: &Monitor) -> Result
         }
         Request::SetSettings(settings) => {
             monitor.set_settings(settings);
+            updates.wake();
             Response::Ok
         }
         Request::Startup => Response::Startup(shell::startup()),
         Request::SetStartup { on } => done(shell.set_startup(on)),
+        Request::LookForUpdate => {
+            updates.look();
+            Response::Ok
+        }
+        Request::InstallUpdate => {
+            updates.install();
+            Response::Ok
+        }
         Request::OpenWindow => {
             shell.open_window();
             Response::Ok

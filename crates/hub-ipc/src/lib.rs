@@ -11,7 +11,7 @@ pub use interprocess::local_socket::{Listener, Stream};
 use interprocess::local_socket::{ListenerOptions, Name, prelude::*};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 const MAX_FRAME: u32 = 1 << 20;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +62,10 @@ pub enum Request {
     SetStartup {
         on: bool,
     },
+    /// Look for a new version of the app now. The snapshot tells the result.
+    LookForUpdate,
+    /// Install the version that the snapshot has. The agent ends for that and comes back.
+    InstallUpdate,
     /// Opens the window, or brings it to the front.
     OpenWindow,
     Shutdown,
@@ -75,7 +79,7 @@ pub enum Response {
     },
     Snapshot {
         revision: u64,
-        snapshot: Snapshot,
+        snapshot: Box<Snapshot>,
     },
     History(Vec<Sample>),
     /// `None` where it cannot be changed from here.

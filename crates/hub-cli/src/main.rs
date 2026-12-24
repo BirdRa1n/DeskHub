@@ -23,6 +23,8 @@ const USAGE: &str = "usage: hub-cli <command>
              none gives each device its own lights back
   desk place <id> <x> <y>     move a device, on a desk of 1000 by 440
   profile save|apply|delete <name>
+  update     what is known about new versions of the app
+  update look|install         look for one now, or install the one that was found
   open       open the window
   shutdown   stop the running agent";
 
@@ -56,6 +58,12 @@ fn main() -> Result<()> {
         ["profile", "save", name] => agent(&Request::SaveProfile { name: name.into() }),
         ["profile", "apply", name] => agent(&Request::ApplyProfile { name: name.into() }),
         ["profile", "delete", name] => agent(&Request::DeleteProfile { name: name.into() }),
+        ["update"] => {
+            println!("{:#?}", snapshot()?.update);
+            Ok(())
+        }
+        ["update", "look"] => agent(&Request::LookForUpdate),
+        ["update", "install"] => agent(&Request::InstallUpdate),
         ["open"] => agent(&Request::OpenWindow),
         ["shutdown"] => agent(&Request::Shutdown),
         _ => bail!("{USAGE}"),
@@ -98,7 +106,7 @@ fn lighting(settings: &[&str]) -> Result<Option<Lighting>> {
 
 fn snapshot() -> Result<Snapshot> {
     match hub_ipc::call(&Request::Snapshot { after: None })? {
-        Response::Snapshot { snapshot, .. } => Ok(snapshot),
+        Response::Snapshot { snapshot, .. } => Ok(*snapshot),
         other => bail!("unexpected answer: {other:?}"),
     }
 }

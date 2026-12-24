@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::Result;
 use hub_core::{
     AlertRule, Bus, DeviceKind, DeviceState, HelperState, HidInfo, Lighting, Lights, Link, Part,
-    Path, Place, Sample, Settings, Snapshot, Status,
+    Path, Place, Sample, Settings, Snapshot, Status, Update,
 };
 use hub_drivers::{Driver, Found, catalog, driver_for, fallback, light_driver_for};
 use hub_transport::{HidApiTransport, HidDevice, HidTransport};
@@ -244,6 +244,18 @@ impl Monitor {
         changed.notify_all();
     }
 
+    pub fn settings(&self) -> Settings {
+        self.shared.0.lock().unwrap().store.settings()
+    }
+
+    pub fn set_update(&self, update: Update) {
+        let (state, changed) = &*self.shared;
+        let state = &mut *state.lock().unwrap();
+        state.snapshot.update = update;
+        state.revision += 1;
+        changed.notify_all();
+    }
+
     /// Nobody sees the lights of a locked computer.
     pub fn set_locked(&self, locked: bool) {
         self.command(Command::Locked(locked));
@@ -279,6 +291,7 @@ fn publish(shared: &Shared, mut snapshot: Snapshot) {
         attach(&state.lights, &mut snapshot.devices);
         snapshot.desk = state.store.desk().clone();
         snapshot.settings = state.store.settings();
+        snapshot.update = state.snapshot.update.clone();
         if state.snapshot != snapshot {
             state.snapshot = snapshot;
             state.revision += 1;
@@ -287,7 +300,7 @@ fn publish(shared: &Shared, mut snapshot: Snapshot) {
         alerts
     };
     for alert in alerts {
-        shell::notify(&alert.title, &alert.text);
+        shell::notify(&alert.title, &alert.text, true);
     }
 }
 
@@ -956,7 +969,7 @@ fn noun(kind: DeviceKind) -> &'static str {
     }
 }
 
-fn unix_now() -> u64 {
+pub fn unix_now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
 }
 
