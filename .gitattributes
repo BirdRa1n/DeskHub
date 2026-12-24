@@ -3,3 +3,5 @@
 # Copied sources stay exactly as they are.
 crates/hub-wdbm/vendor/** -text linguist-vendored
 crates/hub-openrgb/vendor/** -text linguist-vendored
+# Runs on Linux and in Git Bash, which do not take other line ends.
+*.sh text eol=lf
