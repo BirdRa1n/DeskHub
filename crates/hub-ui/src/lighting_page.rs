@@ -88,7 +88,7 @@ impl Main {
         let request = match page {
             Page::Desk => Request::SetShared { lighting },
             Page::Device(id) => Request::SetLighting { id, lighting },
-            Page::Dashboard | Page::Settings => return,
+            Page::Dashboard | Page::Fans | Page::Settings => return,
         };
         self.lights.saving = true;
         let sent = self.lights.draft.clone();

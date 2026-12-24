@@ -4,6 +4,7 @@ mod battery;
 pub mod branding;
 mod desk;
 mod device;
+mod fan;
 mod hid;
 mod lighting;
 mod part;
@@ -13,6 +14,9 @@ pub use battery::{BatteryReading, Outcome};
 pub use desk::{Desk, Path, Place, Profile};
 pub use device::{
     AlertRule, DeviceKind, DeviceState, Level, Link, SAMPLE_INTERVAL, Sample, Snapshot, Status,
+};
+pub use fan::{
+    CurvePoint, Fan, FanFault, FanMode, FanReport, FanRule, FanState, Sensor, percent_at,
 };
 pub use hid::{Bus, HidInfo, ReportSizes};
 pub use lighting::{

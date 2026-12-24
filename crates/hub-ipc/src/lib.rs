@@ -7,7 +7,10 @@ pub mod helper;
 pub mod usb;
 
 use anyhow::{Context, Result, bail};
-use hub_core::{AlertRule, Lighting, Place, Sample, Settings, Snapshot, branding::APP_ID};
+use hub_core::{
+    AlertRule, FanMode, FanReport, FanRule, HelperState, Lighting, Place, Sample, Settings,
+    Snapshot, branding::APP_ID,
+};
 pub use interprocess::local_socket::{Listener, Stream};
 use interprocess::local_socket::{ListenerOptions, Name, prelude::*};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -57,6 +60,13 @@ pub enum Request {
     DeleteProfile {
         name: String,
     },
+    /// Fans and temperatures as they are now. Reads them each time, so ask only while someone
+    /// looks.
+    Fans,
+    SetFan {
+        id: String,
+        mode: FanMode,
+    },
     SetSettings(Settings),
     /// Whether the controllers of OpenRGB may control this device.
     SetBorrowed {
@@ -84,6 +94,13 @@ pub enum Response {
         snapshot: Snapshot,
     },
     History(Vec<Sample>),
+    Fans {
+        /// Why there is no report, if there is none.
+        helper: HelperState,
+        report: FanReport,
+        /// What the user chose. All other fans are left to the computer.
+        rules: Vec<FanRule>,
+    },
     /// `None` where it cannot be changed from here.
     Startup(Option<bool>),
     Ok,

@@ -30,6 +30,19 @@ OpenRGB
   Copied:  crates/hub-openrgb/vendor, crates/hub-usb-lights/vendor (unchanged, with its license)
   Data:    crates/hub-agent/data/openrgb-usb.tsv
 
+LibreHardwareMonitor
+  https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+  License: MPL-2.0, used here under GPL-3.0 as its section 3.3 allows
+  Commit:  7da52322f125211eb1a0f2a57b09dcb73333a1b1
+  Ported:  crates/hub-fans/src/nct.rs, crates/hub-fans/src/cpu.rs
+
+PawnIO.Modules
+  https://github.com/namazso/PawnIO.Modules
+  Copyright (C) namazso and contributors
+  License: LGPL-2.1-or-later
+  Commit:  b232c3aa73273dd5c5674a31719f309569a6ff15 (release 0.2.12)
+  Copied:  crates/hub-fans/modules (unchanged, signed by their author)
+
 The copied files of OpenRGB include, under crates/hub-openrgb/vendor/dependencies:
   PawnIO/PawnIOLib.h     Copyright (C) 2023 namazso, LGPL-2.1-or-later
   PawnIO/modules         Copyright (C) namazso and contributors, LGPL-2.1-or-later

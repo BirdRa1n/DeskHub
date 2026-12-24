@@ -2608,11 +2608,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "hub-fans"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hub-core",
+ "widestring",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "hub-helper"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "hub-core",
+ "hub-fans",
  "hub-ipc",
  "hub-openrgb",
  "widestring",

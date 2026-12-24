@@ -1,16 +1,24 @@
-//! Protocol of the helper, the service that reaches the lights inside the computer. It runs with
-//! all rights, so it takes only these two requests, which name a part and an effect and never an
-//! address or a value to write.
+//! Protocol of the helper, the service that reaches the lights and fans inside the computer. It
+//! runs with all rights, so it takes only these requests, which name a part and an effect, or a
+//! fan and its speeds, and never an address or a value to write.
 
 use anyhow::{Context, Result};
-use hub_core::{Lighting, Part, branding::APP_ID};
+use hub_core::{FanReport, FanRule, Lighting, Part, branding::APP_ID};
 use interprocess::local_socket::{Listener, ListenerOptions, Name, Stream, prelude::*};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
     Parts,
-    Apply { id: String, lighting: Lighting },
+    Apply {
+        id: String,
+        lighting: Lighting,
+    },
+    /// Fans and temperatures as they are now.
+    Fans,
+    /// All rules for the fans. Fans without one go back to the computer. The helper follows them
+    /// for half a minute, so whoever sends them has to repeat them.
+    Control(Vec<FanRule>),
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +26,11 @@ pub enum Response {
     Parts {
         parts: Vec<Part>,
         /// Whether the driver for memory modules is installed.
+        pawnio: bool,
+    },
+    /// `pawnio` as above, here for the motherboard and the processor.
+    Fans {
+        report: FanReport,
         pawnio: bool,
     },
     Ok,

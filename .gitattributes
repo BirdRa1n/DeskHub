@@ -4,3 +4,4 @@
 crates/hub-wdbm/vendor/** -text linguist-vendored
 crates/hub-openrgb/vendor/** -text linguist-vendored
 crates/hub-usb-lights/vendor/** -text linguist-vendored
+crates/hub-fans/modules/* binary

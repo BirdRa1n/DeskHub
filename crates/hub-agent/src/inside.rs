@@ -1,7 +1,7 @@
-//! The lights inside the computer, through the helper. See `hub_ipc::helper`.
+//! The lights and fans inside the computer, through the helper. See `hub_ipc::helper`.
 
 use anyhow::Result;
-use hub_core::{HelperState, Lighting, Part};
+use hub_core::{FanReport, FanRule, HelperState, Lighting, Part};
 
 /// Finds out what is there and reports it, possibly more than once.
 #[cfg(not(windows))]
@@ -14,8 +14,16 @@ pub fn apply(_: &str, _: &Lighting) -> Result<()> {
     anyhow::bail!("not available on this system yet")
 }
 
+#[cfg(not(windows))]
+pub fn fans(_: Option<&[FanRule]>) -> (HelperState, FanReport) {
+    (HelperState::Unavailable, FanReport::default())
+}
+
+#[cfg(not(windows))]
+pub fn release_fans() {}
+
 #[cfg(windows)]
-pub use windows::{apply, look};
+pub use windows::{apply, fans, look, release_fans};
 
 #[cfg(windows)]
 mod windows {
@@ -38,15 +46,8 @@ mod windows {
     use crate::programs;
 
     pub fn look(report: &dyn Fn(HelperState, Vec<Part>)) {
-        let shipped = std::env::current_exe().map(|exe| exe.with_file_name("hub-helper.exe"));
-        match Service::open() {
-            Ok(_) => {}
-            Err(error) if error.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST as i32) => {
-                let there = shipped.is_ok_and(|path| path.exists());
-                let state = if there { HelperState::Off } else { HelperState::Unavailable };
-                return report(state, Vec::new());
-            }
-            Err(error) => return report(HelperState::Failed(error.to_string()), Vec::new()),
+        if let Some(state) = missing() {
+            return report(state, Vec::new());
         }
         // Looking already uses the bus that the other program uses.
         if let Some(name) = programs::rival(&[]) {
@@ -58,12 +59,46 @@ mod windows {
             Ok(other) => report(HelperState::Failed(format!("{other:?}")), Vec::new()),
             Err(error) => {
                 eprintln!("the helper: {error:#}");
-                let state = match is_outdated(&error) {
-                    true => HelperState::Outdated,
-                    false => HelperState::Failed(format!("{error:#}")),
-                };
-                report(state, Vec::new());
+                report(failure(&error), Vec::new());
             }
+        }
+    }
+
+    /// Replaces the rules for the fans, if there are any given, and reads them all.
+    pub fn fans(rules: Option<&[FanRule]>) -> (HelperState, FanReport) {
+        if let Some(state) = missing() {
+            return (state, FanReport::default());
+        }
+        let request = rules.map_or(Request::Fans, |rules| Request::Control(rules.into()));
+        match call(&request) {
+            Ok(Response::Fans { report, pawnio }) => (HelperState::On { pawnio }, report),
+            Ok(other) => (HelperState::Failed(format!("{other:?}")), FanReport::default()),
+            Err(error) => (failure(&error), FanReport::default()),
+        }
+    }
+
+    /// Does not start the helper: without it no fan is controlled.
+    pub fn release_fans() {
+        if let Err(error) = helper::call(&Request::Control(Vec::new())) {
+            eprintln!("fans: {error:#}");
+        }
+    }
+
+    /// Why the helper cannot even be started.
+    fn missing() -> Option<HelperState> {
+        let error = Service::open().err()?;
+        if error.raw_os_error() != Some(ERROR_SERVICE_DOES_NOT_EXIST as i32) {
+            return Some(HelperState::Failed(error.to_string()));
+        }
+        let shipped = std::env::current_exe().map(|exe| exe.with_file_name("hub-helper.exe"));
+        let there = shipped.is_ok_and(|path| path.exists());
+        Some(if there { HelperState::Off } else { HelperState::Unavailable })
+    }
+
+    fn failure(error: &anyhow::Error) -> HelperState {
+        match is_outdated(error) {
+            true => HelperState::Outdated,
+            false => HelperState::Failed(format!("{error:#}")),
         }
     }
 

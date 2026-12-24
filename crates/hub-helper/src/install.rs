@@ -21,10 +21,11 @@ use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Services::{
     ChangeServiceConfig2W, CloseServiceHandle, ControlService, CreateServiceW, DeleteService,
-    OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_HANDLE, SC_MANAGER_ALL_ACCESS,
-    SERVICE_ALL_ACCESS, SERVICE_CONFIG_DESCRIPTION, SERVICE_CONTROL_STOP, SERVICE_DEMAND_START,
-    SERVICE_DESCRIPTIONW, SERVICE_ERROR_NORMAL, SERVICE_STATUS, SERVICE_STOPPED,
-    SERVICE_WIN32_OWN_PROCESS, SetServiceObjectSecurity,
+    OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_ACTION, SC_ACTION_RESTART, SC_HANDLE,
+    SC_MANAGER_ALL_ACCESS, SERVICE_ALL_ACCESS, SERVICE_CONFIG_DESCRIPTION,
+    SERVICE_CONFIG_FAILURE_ACTIONS, SERVICE_CONTROL_STOP, SERVICE_DEMAND_START,
+    SERVICE_DESCRIPTIONW, SERVICE_ERROR_NORMAL, SERVICE_FAILURE_ACTIONSW, SERVICE_STATUS,
+    SERVICE_STOPPED, SERVICE_WIN32_OWN_PROCESS, SetServiceObjectSecurity,
 };
 use windows_sys::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
 use windows_sys::Win32::UI::Shell::{
@@ -109,6 +110,7 @@ pub fn change(install: bool) -> Result<()> {
         Some(service) => service,
         None => create(&manager, &name, &exe)?,
     };
+    describe(&service)?;
     allow_start(&service)
 }
 
@@ -221,14 +223,10 @@ fn create(manager: &Handle, name: &U16CStr, exe: &Path) -> Result<Handle> {
     let title = U16CString::from_str(format!("{APP_NAME} Helper"))?;
     // In quotes, because the path has spaces.
     let command = U16CString::from_str(format!("\"{}\" --service", exe.display()))?;
-    let text = format!(
-        "Lights of memory modules and graphics cards for {APP_NAME}. Runs only while it is needed."
-    );
-    let mut text = U16CString::from_str(text)?.into_vec_with_nul();
     // SAFETY: every text ends in zero and lives during the calls. Without an account the service
     // runs as the system, which PawnIO asks for.
     unsafe {
-        let service = Handle::check(CreateServiceW(
+        Ok(Handle::check(CreateServiceW(
             manager.0,
             name.as_ptr(),
             title.as_ptr(),
@@ -242,15 +240,41 @@ fn create(manager: &Handle, name: &U16CStr, exe: &Path) -> Result<Handle> {
             null(),
             null(),
             null(),
-        ))?;
-        let description = SERVICE_DESCRIPTIONW { lpDescription: text.as_mut_ptr() };
-        ChangeServiceConfig2W(
+        ))?)
+    }
+}
+
+/// Also what Windows does when the service ends without saying so: it starts it again at once,
+/// and the new run gives back the fans that the old one had.
+fn describe(service: &Handle) -> Result<()> {
+    let text = format!(
+        "Lights and fans inside the computer for {APP_NAME}. Runs only while it is needed."
+    );
+    let mut text = U16CString::from_str(text)?.into_vec_with_nul();
+    let description = SERVICE_DESCRIPTIONW { lpDescription: text.as_mut_ptr() };
+    let mut actions =
+        [0, 1000, 5000].map(|delay| SC_ACTION { Type: SC_ACTION_RESTART, Delay: delay });
+    let failure = SERVICE_FAILURE_ACTIONSW {
+        dwResetPeriod: 24 * 3600,
+        lpRebootMsg: null_mut(),
+        lpCommand: null_mut(),
+        cActions: actions.len() as u32,
+        lpsaActions: actions.as_mut_ptr(),
+    };
+    // SAFETY: the service is open, and both structures and what they point to live during the calls.
+    unsafe {
+        check(ChangeServiceConfig2W(
             service.0,
             SERVICE_CONFIG_DESCRIPTION,
             (&raw const description).cast(),
-        );
-        Ok(service)
+        ))?;
+        check(ChangeServiceConfig2W(
+            service.0,
+            SERVICE_CONFIG_FAILURE_ACTIONS,
+            (&raw const failure).cast(),
+        ))?;
     }
+    Ok(())
 }
 
 /// Lets the users of this computer start the service and see whether it runs, and nothing else.
