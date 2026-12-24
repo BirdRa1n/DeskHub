@@ -39,6 +39,11 @@ The 7 bytes are `mode R G B speed brightness checksum`. All of them add up to `5
 
 While the mouse is on its cable, its receiver still answers with an old level, and does not answer about the lights. So the receiver counts as empty while the cable is there. Two EM901X on one computer are not told apart.
 
+Two more answers are not used, seen on hardware on 2026-12-24:
+
+- Just connected to its cable, the mouse says 100% and not charging, with a real level of 75% to 80%. The next answer, minutes later, was right. So 100% on the cable only counts after the mouse said that it charges.
+- Without its cable again, the receiver still says that the mouse charges. So "charges" only counts on the cable. A mouse on a charger that is not this computer is not shown as charging.
+
 **Tested on hardware:** 2026-12-24, with one EM901X.
 
 - On its cable: the battery and the lights were read, and one static color was written and read back.

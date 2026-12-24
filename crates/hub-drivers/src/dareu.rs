@@ -5,6 +5,7 @@
 //! The mouse keeps every change in its memory, so it only gets whole effects, never frames.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -46,6 +47,8 @@ const BRIGHTNESS: [[u8; 10]; 2] = [
 
 /// The collection with the answers, by the path of the one that takes commands.
 static ANSWERS: Mutex<BTreeMap<String, HidInfo>> = Mutex::new(BTreeMap::new());
+/// The mouse told a real level since its cable was connected.
+static MEASURED: AtomicBool = AtomicBool::new(false);
 /// Battery and lights take turns.
 static TURN: Mutex<()> = Mutex::new(());
 
@@ -101,7 +104,9 @@ impl Driver for Dareu {
         } else {
             let reply = Mouse::open(transport, info, input)?.ask(GET_BATTERY, 0, &[])?;
             ensure!(reply[6] <= 100, "the mouse answered with an impossible level");
-            BatteryReading::fresh(Some(reply[6]), Some(reply[7] != 0))
+            let measured = wired && (MEASURED.load(Ordering::Relaxed) || reply[7] != 0);
+            MEASURED.store(measured, Ordering::Relaxed);
+            reading(wired, measured, reply[6], reply[7] != 0)
         };
         let link = if wired { Link::Usb } else { Link::Receiver };
         Ok(vec![Found {
@@ -109,6 +114,17 @@ impl Driver for Dareu {
             unit: Some("260d:1074:dareu:260D:1074".into()),
             ..Found::new("DAREU EM901X", DeviceKind::Mouse, link, reading)
         }])
+    }
+}
+
+/// Two answers of the mouse are not true:
+/// - Just connected to its cable, it says 100% and not charging, whatever its level is.
+/// - Just without its cable, its receiver goes on saying that it charges.
+fn reading(wired: bool, measured: bool, percent: u8, charging: bool) -> BatteryReading {
+    match wired {
+        true if !measured && percent == 100 => BatteryReading::missing(Outcome::Wired),
+        true => BatteryReading::fresh(Some(percent), Some(charging)),
+        false => BatteryReading::fresh(Some(percent), None),
     }
 }
 
@@ -324,7 +340,15 @@ mod tests {
         assert_eq!((old.reading.outcome, &old.unit), (Outcome::Offline, &wired.unit));
         let wireless = poll(&fake, &receiver[1], &receiver).unwrap();
         assert_eq!((wireless.reading.percent, wireless.link), (Some(95), Link::Receiver));
+        assert_eq!(wireless.reading.charging, None, "that is from before");
         assert!(poll(&fake, &receiver[1], &receiver[1..]).is_err(), "nowhere to answer");
+    }
+
+    #[test]
+    fn does_not_believe_the_first_level_on_the_cable() {
+        assert_eq!(reading(true, false, 100, false), BatteryReading::missing(Outcome::Wired));
+        assert_eq!(reading(true, true, 80, true), BatteryReading::fresh(Some(80), Some(true)));
+        assert_eq!(reading(true, true, 100, false).percent, Some(100), "it was charging before");
     }
 
     fn light(fake: &Fake, name: &str) -> Box<dyn Light> {

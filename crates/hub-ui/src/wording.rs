@@ -50,32 +50,52 @@ pub fn follow(settings: &Settings) {
 pub fn summary(device: &DeviceState, now: &Zoned) -> String {
     let title = title(device);
     match (device.status, seen(device, now)) {
-        (Status::Active | Status::PluggedIn, seen) if device.is_charging() => {
+        (Status::PluggedIn, Some(seen)) if device.is_on_cable() => match full_in(device, now) {
+            Some(left) => {
+                title.to_owned()
+                    + &say!([
+                        ", full in about {left}",
+                        ", cheia em cerca de {left}",
+                        ", completa en unos {left}",
+                        ", noch etwa {left}"
+                    ])
+            }
+            None => {
+                let level = device.level.map_or(0, |l| l.percent);
+                say!([
+                    "{title}, had {level}% {seen}",
+                    "{title}, tinha {level}% {seen}",
+                    "{title}, tenía {level}% {seen}",
+                    "{title}, hatte {level}% {seen}"
+                ])
+            }
+        },
+        (Status::Active, _) if device.is_charging() => {
             let mut text = title.to_owned();
+            if device.link == Link::Usb {
+                text += match device.is_charged() {
+                    true => say!(
+                        ", fully charged",
+                        ", carga completa",
+                        ", carga completa",
+                        ", voll geladen"
+                    ),
+                    false => say!(", charging", ", carregando", ", cargando", ", lädt"),
+                };
+            }
             if let Some(since) = device.power.charging_since.filter(|_| !device.is_charged()) {
                 text += &say!(
                     [" for {}", " há {}", " desde hace {}", " schon {}"],
                     duration(unix(now).saturating_sub(since))
                 );
             }
-            match (full_in(device, now), seen) {
-                (Some(left), _) => {
-                    text += &say!([
-                        ", full in about {left}",
-                        ", cheia em cerca de {left}",
-                        ", completa en unos {left}",
-                        ", noch etwa {left}"
-                    ])
-                }
-                (None, Some(seen)) if device.status == Status::PluggedIn => {
-                    text += &say!([
-                        ", level read {seen}",
-                        ", nível lido {seen}",
-                        ", nivel leído {seen}",
-                        ", Stand gelesen {seen}"
-                    ]);
-                }
-                _ => {}
+            if let Some(left) = full_in(device, now) {
+                text += &say!([
+                    ", full in about {left}",
+                    ", cheia em cerca de {left}",
+                    ", completa en unos {left}",
+                    ", noch etwa {left}"
+                ]);
             }
             text
         }
@@ -89,6 +109,9 @@ pub fn summary(device: &DeviceState, now: &Zoned) -> String {
                 ],
                 duration(left)
             ),
+            None if matches!(device.link, Link::Usb | Link::Receiver) && !device.is_low() => {
+                title.into()
+            }
             None => format!("{title}, {}", link(device.link)),
         },
         (
@@ -330,6 +353,10 @@ pub fn why_unknown(device: &DeviceState) -> &'static str {
     }
 }
 
+fn on_cable() -> &'static str {
+    say!("On the USB cable", "No cabo USB", "Con el cable USB", "Am USB-Kabel")
+}
+
 pub fn title(device: &DeviceState) -> &'static str {
     match device.status {
         Status::Checking => say!(
@@ -338,12 +365,17 @@ pub fn title(device: &DeviceState) -> &'static str {
             "Comprobando la batería",
             "Akku wird geprüft"
         ),
+        Status::Active if device.link == Link::Usb && !device.is_low() => on_cable(),
+        _ if device.is_on_cable() => on_cable(),
         _ if device.is_charged() => {
             say!("Fully charged", "Carga completa", "Carga completa", "Voll geladen")
         }
         _ if device.is_charging() => say!("Charging", "Carregando", "Cargando", "Lädt"),
         Status::Active if device.is_low() => {
             say!("Low battery", "Bateria fraca", "Batería baja", "Akku schwach")
+        }
+        Status::Active if device.link == Link::Receiver => {
+            say!("Wireless", "Sem fio", "Inalámbrico", "Kabellos")
         }
         Status::Active => say!("In use", "Em uso", "En uso", "In Gebrauch"),
         Status::Asleep => say!("Sleeping", "Em repouso", "En reposo", "Im Ruhezustand"),
@@ -1512,7 +1544,7 @@ mod tests {
         let unix = now.timestamp().as_second() as u64;
         let mut d = device();
         d.apply(BatteryReading::fresh(Some(64), Some(false)), unix);
-        assert_eq!(brief(&d, &now), "In use, wireless receiver");
+        assert_eq!(brief(&d, &now), "Wireless");
         d.power.use_left = Some(38 * 3600);
         assert_eq!(brief(&d, &now), "38 h left");
         d.apply(BatteryReading::fresh(Some(64), Some(true)), unix);
@@ -1594,17 +1626,24 @@ mod tests {
         assert_eq!(summary(&d, &now), "Checking the battery");
         let read = at("2026-12-23T12:20[UTC]").timestamp().as_second() as u64;
         d.apply(BatteryReading::fresh(Some(64), Some(false)), read);
-        assert_eq!(summary(&d, &now), "In use, wireless receiver");
+        assert_eq!(summary(&d, &now), "Wireless");
+        d.link = Link::Usb;
+        d.apply(BatteryReading::fresh(Some(64), Some(true)), read);
+        assert_eq!(summary(&d, &now), "On the USB cable, charging");
+        d.apply(BatteryReading::fresh(Some(100), Some(true)), read);
+        assert_eq!(summary(&d, &now), "On the USB cable, fully charged");
+        d.link = Link::Receiver;
+        d.apply(BatteryReading::fresh(Some(64), Some(false)), read);
         d.apply(BatteryReading::missing(Outcome::Asleep), read + 60);
         assert_eq!(summary(&d, &now), "Sleeping, seen at 12:20");
         d.apply(BatteryReading::missing(Outcome::Offline), read + 60);
         d.status = Status::PluggedIn;
-        assert_eq!(summary(&d, &now), "Charging, level read at 12:20");
+        assert_eq!(summary(&d, &now), "On the USB cable, had 64% at 12:20");
         d.power.charging_since = Some(read + 60);
         let later = at("2026-12-23T13:21[UTC]");
-        assert_eq!(summary(&d, &later), "Charging for 1 h, level read at 12:20");
+        assert_eq!(summary(&d, &later), "On the USB cable, had 64% at 12:20");
         d.power.full_at = Some(read + 5460);
-        assert_eq!(summary(&d, &later), "Charging for 1 h, full in about 30 min");
+        assert_eq!(summary(&d, &later), "On the USB cable, full in about 30 min");
         assert_eq!(charge(&d, &later).unwrap().1, "1 h");
         d.status = Status::Disconnected;
         assert_eq!(summary(&d, &at("2026-12-24T09:00[UTC]")), "Disconnected, seen Dec 23, 12:20");

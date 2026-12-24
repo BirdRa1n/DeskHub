@@ -39,7 +39,7 @@ Some brands share one USB id for more than a hundred keyboards: `3151:4015` is t
 
 The model number joins the cable and the receiver of a keyboard. It cannot tell two of the same model apart. The agent remembers in `places.json` which one was last in each receiver, for when it is off or on its cable. An empty receiver counts as the one of the keyboard on the cable, until something else connects to it.
 
-On the cable a keyboard shows its last level with the time, because no query for the level over the cable is known.
+On the cable a keyboard shows its last level with the time, because there is no query for the level over the cable: sharkfin found none on the collection of the keyboard.
 
 **Tested on hardware**, with the K86 only: it tells its model on the cable and through the receiver, and it is one device on both.
 

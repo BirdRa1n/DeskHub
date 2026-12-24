@@ -119,9 +119,14 @@ impl DeviceState {
     pub fn is_charging(&self) -> bool {
         match self.status {
             Status::Active => self.level.is_some_and(|l| l.charging == Some(true)),
-            Status::PluggedIn => self.level.is_some(),
+            Status::PluggedIn => self.is_on_cable(),
             _ => false,
         }
+    }
+
+    /// A wireless device on its cable that does not tell its level there. The level is from before.
+    pub fn is_on_cable(&self) -> bool {
+        self.status == Status::PluggedIn && self.level.is_some()
     }
 
     /// Full and still on its charger.

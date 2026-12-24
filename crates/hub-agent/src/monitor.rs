@@ -31,6 +31,10 @@ const RESCAN: Duration = Duration::from_secs(if cfg!(windows) { 300 } else { 30 
 const AGAIN: Duration = Duration::from_secs(60);
 /// One physical device arrives as several collections.
 const DEBOUNCE: Duration = Duration::from_secs(1);
+/// For so long after a cable was connected, the receiver may still speak for the device.
+const PLUGGING: u64 = 60;
+/// How soon a receiver is asked again in that time.
+const PLUGGING_WAIT: Duration = Duration::from_secs(5);
 /// A device moved to its cable if it was read wirelessly up to this many seconds before.
 const MOVED: u64 = 900;
 
@@ -692,8 +696,27 @@ impl Poller {
         source.apply(result, &mut self.gone, &mut self.places, unix_now());
         source.polled = true;
         source.due = Instant::now() + source.wait();
+        self.ask_receivers_again(unix_now());
         self.learn_cables();
         true
+    }
+
+    /// A receiver that still had the device as its cable was connected would be asked minutes later,
+    /// and until then the device would look wireless.
+    fn ask_receivers_again(&mut self, now: u64) {
+        let new = |s: &&Source| {
+            self.appeared.get(&product_id(&s.info)).is_some_and(|at| at + PLUGGING > now)
+        };
+        let devices = self.sources.iter().filter(new).flat_map(|s| &s.devices);
+        let plugged = devices.filter(|(_, d)| d.status == Status::PluggedIn);
+        let plugged: HashSet<String> = plugged.map(|(_, d)| d.id.clone()).collect();
+        let soon = Instant::now() + PLUGGING_WAIT;
+        for source in &mut self.sources {
+            let mut devices = source.devices.iter();
+            if devices.any(|(_, d)| d.status == Status::Active && plugged.contains(&d.id)) {
+                source.due = source.due.min(soon);
+            }
+        }
     }
 
     /// Recognizes products that are the cable of a wireless device, when neither of the two says
@@ -1357,6 +1380,20 @@ mod tests {
         poller.scan(&mut fake).unwrap();
         apply(&mut poller, 0, None, off, 2);
         apply(&mut poller, 1, Some(&id), wired, 2);
+        assert_eq!(list(&poller), std::slice::from_ref(&plugged));
+
+        // The receiver was asked too early. It is asked again soon, but not forever.
+        let wait = |poller: &Poller| poller.sources[0].due.duration_since(Instant::now());
+        apply(&mut poller, 0, Some(&id), FULL, 2);
+        let now = unix_now();
+        poller.sources[0].due = Instant::now() + RESCAN;
+        poller.appeared.insert("3151:4015".into(), now - PLUGGING);
+        poller.ask_receivers_again(now);
+        assert!(wait(&poller) > PLUGGING_WAIT);
+        poller.appeared.insert("3151:4015".into(), now);
+        poller.ask_receivers_again(now);
+        assert!(wait(&poller) <= PLUGGING_WAIT);
+        apply(&mut poller, 0, None, off, 3);
         assert_eq!(list(&poller), std::slice::from_ref(&plugged));
 
         // After a restart, the receiver still knows whose place it is.
