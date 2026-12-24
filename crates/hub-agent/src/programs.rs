@@ -1,4 +1,4 @@
-//! Finds programs that control the same lights. They are only named, never stopped.
+//! Finds programs that control the same lights or fans. They are only named, never stopped.
 
 /// Control nearly every light. The service of SignalRGB stays behind when the app is closed,
 /// so only the app counts.

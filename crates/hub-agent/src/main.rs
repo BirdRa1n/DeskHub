@@ -10,6 +10,7 @@ mod shell;
 
 #[cfg(windows)]
 mod autostart;
+mod fans;
 mod inside;
 mod learn;
 mod lights;
@@ -51,6 +52,7 @@ fn main() -> Result<()> {
     let monitor = Arc::new(Monitor::start()?);
     let watcher = monitor.clone();
     shell::watch_lock(move |locked| watcher.set_locked(locked));
+    let last = monitor.clone();
     let watcher = monitor.clone();
     shell::watch_sleep(move || watcher.resumed());
     thread::spawn(move || {
@@ -64,7 +66,9 @@ fn main() -> Result<()> {
             });
         }
     });
-    shell::run()
+    let result = shell::run();
+    last.release_fans();
+    result
 }
 
 /// Ends the running agent, if any, and waits until its files are free.
@@ -122,6 +126,11 @@ fn serve(mut stream: Stream, shell: &shell::Handle, monitor: &Monitor) -> Result
             monitor.delete_profile(&name);
             Response::Ok
         }
+        Request::Fans => {
+            let (helper, report, rules) = monitor.fans();
+            Response::Fans { helper, report, rules }
+        }
+        Request::SetFan { id, mode } => done(monitor.set_fan(id, mode)),
         Request::SetSettings(settings) => {
             monitor.set_settings(settings);
             Response::Ok

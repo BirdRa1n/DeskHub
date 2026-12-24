@@ -9,14 +9,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use hub_core::{
-    AlertRule, Bus, DeviceKind, DeviceState, HelperState, HidInfo, Lighting, Lights, Link, Part,
-    Path, Place, Sample, Settings, Snapshot, Status,
+    AlertRule, Bus, DeviceKind, DeviceState, FanMode, FanReport, FanRule, HelperState, HidInfo,
+    Lighting, Lights, Link, Part, Path, Place, Sample, Settings, Snapshot, Status,
 };
 use hub_drivers::{Driver, Found, catalog, driver_for, fallback, light_driver_for};
 use hub_transport::{HidApiTransport, HidDevice, HidTransport};
 
 use crate::lights::{Choice, Command, Engine, Host, Target};
-use crate::{inside, programs, shell, store::Store};
+use crate::{fans, inside, programs, shell, store::Store};
 
 /// Waits after a device appears or stops answering: links take a few seconds to come up.
 const SETTLE: [u64; 4] = [3, 5, 10, 15];
@@ -55,6 +55,7 @@ pub struct Monitor {
     /// For the parts of the computer, then for all other devices.
     lights: [Mutex<Sender<Command>>; 2],
     parts: Mutex<Sender<()>>,
+    fans: Mutex<Sender<fans::Command>>,
 }
 
 impl Monitor {
@@ -103,6 +104,11 @@ impl Monitor {
                 // Several requests are one.
                 while look.try_recv().is_ok() {}
             }
+        })?;
+        let (fans, commands) = mpsc::channel();
+        let owner = shared.clone();
+        thread::Builder::new().name("fans".into()).spawn(move || {
+            fans::run(&commands, || owner.0.lock().unwrap().store.fans());
         })?;
         let sender = Mutex::new(events.clone());
         let watching = hub_transport::watch_changes(move || {
@@ -171,6 +177,7 @@ impl Monitor {
             events: Mutex::new(events),
             lights: [Mutex::new(inside_lights), Mutex::new(lights)],
             parts: Mutex::new(parts),
+            fans: Mutex::new(fans),
         })
     }
 
@@ -183,6 +190,27 @@ impl Monitor {
     /// The computer is back from sleep.
     pub fn resumed(&self) {
         self.command(Command::Resumed);
+        let _ = self.fans.lock().unwrap().send(fans::Command::Changed);
+    }
+
+    /// Asks the hardware, so it can take a while.
+    pub fn fans(&self) -> (HelperState, FanReport, Vec<FanRule>) {
+        let (helper, report) = fans::look();
+        (helper, report, self.shared.0.lock().unwrap().store.fans())
+    }
+
+    pub fn set_fan(&self, id: String, mode: FanMode) -> Result<(), String> {
+        mode.check()?;
+        self.shared.0.lock().unwrap().store.set_fan(id, mode);
+        let _ = self.fans.lock().unwrap().send(fans::Command::Changed);
+        Ok(())
+    }
+
+    /// At the end of the agent. The helper would notice too, but later.
+    pub fn release_fans(&self) {
+        let (done, released) = mpsc::channel();
+        let _ = self.fans.lock().unwrap().send(fans::Command::Quit(done));
+        let _ = released.recv_timeout(Duration::from_secs(3));
     }
 
     fn command(&self, command: Command) {

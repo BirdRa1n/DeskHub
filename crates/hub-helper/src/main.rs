@@ -1,7 +1,10 @@
-//! Reaches the lights inside the computer, for which Windows asks for an administrator. It is an
-//! optional service: the agent starts it when it needs it, and it ends when it is not used.
+//! Reaches the lights and fans inside the computer, for which Windows asks for an administrator.
+//! It is an optional service: the agent starts it when it needs it, and it ends when it is not
+//! used.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod fans;
 #[cfg(windows)]
 mod install;
 #[cfg(windows)]

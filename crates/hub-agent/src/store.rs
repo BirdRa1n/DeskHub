@@ -2,7 +2,7 @@
 //!
 //! `devices.json` holds the first two, the lights of each device and what was learned about its
 //! battery. `settings.json` holds the choices for the whole program. `desk.json` holds what
-//! concerns all of them. `history.txt` has one line per sample:
+//! concerns all of them. `fans.json` has the fans that the user controls. `history.txt` has one line per sample:
 //! `<unix seconds> <device id> <percent> <charging, 0 or 1>`.
 
 use std::collections::{BTreeMap, HashMap};
@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 use hub_core::branding::{APP_ID, OLD_APP_ID};
 use hub_core::{
-    AlertRule, Desk, DeviceState, Lighting, Place, Profile, SAMPLE_INTERVAL, Sample, Settings,
-    Status, duration,
+    AlertRule, Desk, DeviceState, FanMode, FanRule, Lighting, Place, Profile, SAMPLE_INTERVAL,
+    Sample, Settings, Status, duration,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
@@ -54,6 +54,8 @@ pub struct Store {
     /// Places in receivers that belong to a device known by its cable.
     places: Places,
     settings: Settings,
+    /// By fan. Those left to the computer are not here.
+    fans: BTreeMap<String, FanMode>,
     last: HashMap<String, Sample>,
     pruned_at: u64,
 }
@@ -82,6 +84,9 @@ impl Store {
                 (load(&dir.join("devices.json")), load(&dir.join("desk.json")));
             store.places = load(&dir.join("places.json"));
             store.settings = load(&dir.join("settings.json"));
+            store.fans = load(&dir.join("fans.json"));
+            // The helper would refuse all of them for one that makes no sense.
+            store.fans.retain(|_, mode| mode.check().is_ok());
         }
         for saved in store.devices.values_mut() {
             let old = |d: &DeviceState| d.level.is_none_or(|l| l.read_at + KEEP < now);
@@ -230,6 +235,18 @@ impl Store {
     pub fn set_settings(&mut self, settings: Settings) {
         self.settings = settings;
         self.write("settings.json", &self.settings);
+    }
+
+    pub fn fans(&self) -> Vec<FanRule> {
+        self.fans.iter().map(|(id, mode)| FanRule { id: id.clone(), mode: mode.clone() }).collect()
+    }
+
+    pub fn set_fan(&mut self, id: String, mode: FanMode) {
+        match mode {
+            FanMode::Auto => self.fans.remove(&id),
+            mode => self.fans.insert(id, mode),
+        };
+        self.write("fans.json", &self.fans);
     }
 
     pub fn desk(&self) -> &Desk {
@@ -572,6 +589,20 @@ mod tests {
         // The last sample is known again, so the same level is not repeated.
         feed(&mut store, 64, false, NOW + 60);
         assert_eq!(store.history(&device().id).len(), 1);
+    }
+
+    #[test]
+    fn choices_for_fans_survive_a_restart_when_they_make_sense() {
+        let dir = TempDir::new("fans");
+        let mut store = dir.open(NOW);
+        store.set_fan("a".into(), FanMode::curve("cpu"));
+        store.set_fan("b".into(), FanMode::Fixed(50));
+        store.set_fan("b".into(), FanMode::Auto);
+        let rules = store.fans();
+        assert_eq!(rules, [FanRule { id: "a".into(), mode: FanMode::curve("cpu") }]);
+        assert_eq!(dir.open(NOW).fans(), rules);
+        store.set_fan("a".into(), FanMode::Fixed(200));
+        assert_eq!(dir.open(NOW).fans(), []);
     }
 
     #[test]

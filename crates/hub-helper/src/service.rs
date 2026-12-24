@@ -10,15 +10,19 @@ use anyhow::{Context, Result};
 use widestring::U16CString;
 use windows_sys::Win32::Foundation::{ERROR_CALL_NOT_IMPLEMENTED, NO_ERROR};
 use windows_sys::Win32::System::Services::{
-    RegisterServiceCtrlHandlerExW, SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP,
-    SERVICE_CONTROL_INTERROGATE, SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP, SERVICE_RUNNING,
-    SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STOPPED, SERVICE_TABLE_ENTRYW,
-    SERVICE_WIN32_OWN_PROCESS, SetServiceStatus, StartServiceCtrlDispatcherW,
+    RegisterServiceCtrlHandlerExW, SERVICE_ACCEPT_POWEREVENT, SERVICE_ACCEPT_SHUTDOWN,
+    SERVICE_ACCEPT_STOP, SERVICE_CONTROL_INTERROGATE, SERVICE_CONTROL_POWEREVENT,
+    SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP, SERVICE_RUNNING, SERVICE_START_PENDING,
+    SERVICE_STATUS, SERVICE_STOPPED, SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS,
+    SetServiceStatus, StartServiceCtrlDispatcherW,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::PBT_APMSUSPEND;
 
+use crate::fans::{self, Fans};
 use crate::serve::{self, Job};
 
 static STOP: OnceLock<Mutex<Sender<Job>>> = OnceLock::new();
+static FANS: OnceLock<Fans> = OnceLock::new();
 
 /// Called by Windows only, with the arguments that `install` sets.
 pub fn run() -> Result<()> {
@@ -41,7 +45,7 @@ unsafe extern "system" fn main(_: u32, _: *mut *mut u16) {
     // SAFETY: the name ends in zero, and the handler takes no data.
     let handle = unsafe { RegisterServiceCtrlHandlerExW(name.as_ptr(), Some(control), null()) };
     let report = |state, error| {
-        let accepts = SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN;
+        let accepts = SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN | SERVICE_ACCEPT_POWEREVENT;
         let status = SERVICE_STATUS {
             dwServiceType: SERVICE_WIN32_OWN_PROCESS,
             dwCurrentState: state,
@@ -56,20 +60,34 @@ unsafe extern "system" fn main(_: u32, _: *mut *mut u16) {
     };
     report(SERVICE_START_PENDING, NO_ERROR);
     // Clients can connect as soon as it runs.
-    if let Err(error) = serve::accept(jobs) {
+    let fans = FANS.get_or_init(fans::start);
+    if let Err(error) = serve::accept(jobs, fans.clone()) {
         eprintln!("{error:#}");
         return report(SERVICE_STOPPED, 1);
     }
     report(SERVICE_RUNNING, NO_ERROR);
-    serve::work(&inbox);
+    serve::work(&inbox, fans);
+    if !fans.stop() {
+        // Windows starts it again, and that run gives the fans back.
+        std::process::abort();
+    }
     report(SERVICE_STOPPED, NO_ERROR);
 }
 
-unsafe extern "system" fn control(code: u32, _: u32, _: *mut c_void, _: *mut c_void) -> u32 {
+unsafe extern "system" fn control(code: u32, event: u32, _: *mut c_void, _: *mut c_void) -> u32 {
     match code {
         SERVICE_CONTROL_STOP | SERVICE_CONTROL_SHUTDOWN => {
             if let Some(jobs) = STOP.get() {
                 let _ = jobs.lock().unwrap().send(Job::Stop);
+            }
+            NO_ERROR
+        }
+        // Windows waits for the answer before it sleeps.
+        SERVICE_CONTROL_POWEREVENT => {
+            if event == PBT_APMSUSPEND
+                && let Some(fans) = FANS.get()
+            {
+                fans.sleep();
             }
             NO_ERROR
         }

@@ -12,6 +12,7 @@ hub-core.workspace = true
 hub-ipc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+hub-fans.workspace = true
 hub-openrgb.workspace = true
 widestring.workspace = true
 windows-sys.workspace = true

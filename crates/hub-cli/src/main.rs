@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, bail};
 use hub_core::{
-    AlertRule, BatteryReading, DeviceState, Direction, Effect, Lighting, Place, Rgb, Snapshot,
+    AlertRule, BatteryReading, CurvePoint, DeviceState, Direction, Effect, FanMode, FanState,
+    HelperState, Lighting, Place, Rgb, Snapshot,
 };
 use hub_drivers::driver_for;
 use hub_ipc::{Request, Response};
@@ -23,6 +24,11 @@ const USAGE: &str = "usage: hub-cli <command>
              none gives each device its own lights back
   desk place <id> <x> <y>     move a device, on a desk of 1000 by 440
   profile save|apply|delete <name>
+  fans       fans and temperatures inside the computer
+  fan <id> auto               leave a fan to the computer
+  fan <id> <percent>          always the same speed
+  fan <id> <sensor> <celsius>:<percent> <celsius>:<percent> [...]
+             by a temperature, with 2 to 8 points
   open       open the window
   shutdown   stop the running agent";
 
@@ -56,6 +62,10 @@ fn main() -> Result<()> {
         ["profile", "save", name] => agent(&Request::SaveProfile { name: name.into() }),
         ["profile", "apply", name] => agent(&Request::ApplyProfile { name: name.into() }),
         ["profile", "delete", name] => agent(&Request::DeleteProfile { name: name.into() }),
+        ["fans"] => fans(),
+        ["fan", id, ref mode @ ..] if !mode.is_empty() => {
+            agent(&Request::SetFan { id: id.into(), mode: fan_mode(mode)? })
+        }
         ["open"] => agent(&Request::OpenWindow),
         ["shutdown"] => agent(&Request::Shutdown),
         _ => bail!("{USAGE}"),
@@ -94,6 +104,61 @@ fn lighting(settings: &[&str]) -> Result<Option<Lighting>> {
         bail!("{USAGE}");
     }
     Ok(Some(lighting))
+}
+
+fn fan_mode(words: &[&str]) -> Result<FanMode> {
+    let mode = match words {
+        ["auto"] => FanMode::Auto,
+        [percent] => FanMode::Fixed(percent.trim_end_matches('%').parse()?),
+        [sensor, points @ ..] => {
+            let point = |text: &&str| {
+                let (celsius, percent) = text.split_once(':').context("a point is like 60:50")?;
+                Ok(CurvePoint { celsius: celsius.parse()?, percent: percent.parse()? })
+            };
+            let points = points.iter().map(point).collect::<Result<_>>()?;
+            FanMode::Curve { sensor: (*sensor).into(), points }
+        }
+        [] => bail!("{USAGE}"),
+    };
+    mode.check().map_err(anyhow::Error::msg)?;
+    Ok(mode)
+}
+
+fn fans() -> Result<()> {
+    let (helper, report, rules) = match hub_ipc::call(&Request::Fans)? {
+        Response::Fans { helper, report, rules } => (helper, report, rules),
+        Response::Error(error) => bail!(error),
+        other => bail!("unexpected answer: {other:?}"),
+    };
+    if !matches!(helper, HelperState::On { .. }) {
+        println!("helper: {helper:?}");
+    }
+    for sensor in report.sensors {
+        let celsius = sensor.celsius.map_or("--".into(), |c| format!("{c} °C"));
+        println!("{:<12} {:<32} {celsius:>7}", sensor.id, sensor.name);
+    }
+    for fan in report.fans {
+        let rpm = fan.rpm.map_or("--".into(), |rpm| format!("{rpm} rpm"));
+        let percent = fan.percent.map_or("--".into(), |p| format!("{p}%"));
+        let state = match fan.state {
+            FanState::ReadOnly => "read only".into(),
+            FanState::Auto => "left to the computer".into(),
+            FanState::Controlled => "controlled".into(),
+            FanState::TooHot => "full speed, too hot".into(),
+            FanState::Fault(fault) => format!("back to the computer: {fault:?}"),
+        };
+        println!("{:<12} {:<32} {rpm:>9} {percent:>5}  {state}", fan.id, fan.name);
+        match rules.iter().find(|r| r.id == fan.id).map(|r| &r.mode) {
+            None | Some(FanMode::Auto) => {}
+            Some(FanMode::Fixed(percent)) => println!("  chosen: {percent}%"),
+            Some(FanMode::Curve { sensor, points }) => {
+                let points = points.iter().map(|p| format!("{}:{}", p.celsius, p.percent));
+                println!("  chosen: {sensor} {}", points.collect::<Vec<_>>().join(" "));
+            }
+        }
+    }
+    report.notes.iter().for_each(|note| println!("note: {note}"));
+    Ok(())
 }
 
 fn snapshot() -> Result<Snapshot> {
@@ -228,8 +293,28 @@ fn agent(request: &Request) -> Result<()> {
                 println!("{} {}%{}", s.at, s.percent, if s.charging { " charging" } else { "" });
             }
         }
+        // Has its own command.
+        Response::Fans { .. } => {}
         Response::Ok => println!("ok"),
         Response::Error(error) => bail!(error),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_choices_for_a_fan() {
+        assert_eq!(fan_mode(&["auto"]).unwrap(), FanMode::Auto);
+        assert_eq!(fan_mode(&["45%"]).unwrap(), FanMode::Fixed(45));
+        let points =
+            [(40, 30), (80, 100)].map(|(celsius, percent)| CurvePoint { celsius, percent });
+        let curve = FanMode::Curve { sensor: "cpu".into(), points: points.into() };
+        assert_eq!(fan_mode(&["cpu", "40:30", "80:100"]).unwrap(), curve);
+        for wrong in [&["101"][..], &["fast"], &["cpu", "40:30"], &["cpu", "60:50", "40:60"]] {
+            assert!(fan_mode(wrong).is_err(), "{wrong:?}");
+        }
+    }
 }
