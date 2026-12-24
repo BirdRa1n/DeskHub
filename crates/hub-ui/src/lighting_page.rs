@@ -1,19 +1,23 @@
 //! The lights of one device, and the controls shared with the desk: preview, effect, color, brightness and speed.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, Context, Div, FontWeight, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, Rgba, Role,
-    SharedString, Stateful, Window, div, linear_color_stop, linear_gradient, prelude::*, px,
-    relative,
+    App, BorderStyle, Bounds, BoxShadow, ContentMask, Context, Div, FontWeight, Hsla, KeyDownEvent,
+    MouseButton, MouseDownEvent, Pixels, Rgba, Role, SharedString, Stateful, Window, canvas, div,
+    linear_color_stop, linear_gradient, point, prelude::*, px, quad, relative,
 };
 use hub_core::{
-    DeviceState, Effect, LightStatus, Lighting, Lights, Path, Rgb, Supported, frame, say,
+    DeviceKind, DeviceState, Effect, LightStatus, Lighting, Lights, Path, Rgb, Supported, frame,
+    say,
 };
 use hub_ipc::{Request, Response};
 
 use crate::device_page::{arrow, percent_text};
+use crate::motion::Glow;
 use crate::stage::column_row;
 use crate::theme::Theme;
 use crate::widgets::{
@@ -52,12 +56,39 @@ pub struct LightEditor {
     preview: Option<Instant>,
     /// The last choice that there was, for parts that close when it is gone.
     pub last: Lighting,
+    /// What the drawings show, by the id of the device.
+    glows: RefCell<HashMap<String, Glow>>,
+    /// Whether colors change at once, for less motion.
+    still: Cell<bool>,
 }
 
 impl LightEditor {
     pub fn reset(&mut self) {
         self.hex = None;
         self.preview = None;
+    }
+
+    /// Whether a drawing is still on its way to its colors.
+    pub fn glows(&self) -> bool {
+        self.glows.borrow().values().any(Glow::moves)
+    }
+
+    /// Before the drawings of a frame: one that is not in it any more does not ask for another.
+    pub fn begin_frame(&self, still: bool) {
+        self.still.set(still);
+        self.glows.borrow_mut().values_mut().for_each(Glow::rest);
+    }
+
+    fn glow(&self, id: &str, colors: Vec<Rgb>) -> Vec<Rgb> {
+        let now = Instant::now();
+        // A preview has its own motion.
+        let at_once = self.still.get() || self.preview.is_some();
+        let mut glows = self.glows.borrow_mut();
+        let Some(glow) = glows.get_mut(id) else {
+            glows.insert(id.into(), Glow::new(&colors, now));
+            return colors;
+        };
+        glow.step(&colors, now, at_once)
     }
 }
 
@@ -101,7 +132,7 @@ impl Main {
         let request = match page {
             Page::Desk => Request::SetShared { lighting },
             Page::Device(id) => Request::SetLighting { id, lighting },
-            Page::Dashboard | Page::Fans | Page::Settings => return,
+            Page::Dashboard | Page::Computer | Page::Fans | Page::Settings => return,
         };
         self.lights.saving = true;
         let sent = self.lights.draft.clone();
@@ -283,13 +314,13 @@ impl Main {
             .flex()
             .flex_col()
             .gap(px(GAP))
-            .child(swatches(lighting.color, 26., theme, cx).gap_0().justify_between())
+            .child(swatches(lighting.color, 26., pick_light, theme, cx).gap_0().justify_between())
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(12.))
-                    .child(self.hue_bar(lighting.color, theme, cx))
+                    .child(self.hue_bar(lighting.color, Drag::Hue, theme, cx))
                     .child(self.hex_field(lighting.color, theme, cx)),
             );
         div()
@@ -311,13 +342,13 @@ impl Main {
     ) -> [Room; 4] {
         let has = |part: fn(Supported) -> bool| supported.is_some_and(part);
         let colors = settings_row(say!("Color", "Cor", "Color", "Farbe"), None, theme)
-            .child(swatches(lighting.color, 32., theme, cx));
+            .child(swatches(lighting.color, 32., pick_light, theme, cx));
         let custom = settings_row(
             say!("Custom color", "Cor personalizada", "Color personalizado", "Eigene Farbe"),
             None,
             theme,
         )
-        .child(self.hue_bar(lighting.color, theme, cx))
+        .child(self.hue_bar(lighting.color, Drag::Hue, theme, cx))
         .child(self.hex_field(lighting.color, theme, cx));
         let mut row = |label, drag, value| self.percent_row(label, drag, value, theme, cx);
         let brightness = row(
@@ -351,17 +382,36 @@ impl Main {
             }
             None => led.position,
         };
-        let positions: Vec<_> = leds.iter().map(position).collect();
+        let mut positions: Vec<_> = leds.iter().map(position).collect();
+        if device.kind == DeviceKind::Mouse {
+            let bands = (0..OUTLINE).map(|i| (i as f64 + 0.5) / OUTLINE as f64);
+            positions.extend(bands.map(|y| path.map_or(y, |path| path.at(0.5, y))));
+        }
         let level = device.level.map(|l| l.percent);
         let colors = match (lighting, self.lights.preview) {
-            (None, _) => vec![Rgb::BLACK; leds.len()],
+            (None, _) => vec![Rgb::BLACK; positions.len()],
             (Some(l), Some(started)) => {
                 frame(&l, level, &positions, started.elapsed().as_secs_f64())
             }
             // At this moment every effect is well lit.
             (Some(l), None) => frame(&Lighting { speed: 40, ..l }, level, &positions, 2.2),
         };
+        let mut colors = self.lights.glow(&device.id, colors);
+        let around = colors.split_off(leds.len());
+        let corner = match device.kind {
+            DeviceKind::Keyboard | DeviceKind::Memory | DeviceKind::Graphics => px(2.),
+            DeviceKind::Lighting => px(1.5),
+            _ => px(99.),
+        };
         let dot = |(led, color): (assets::Led, Rgb)| {
+            let color = glow(color);
+            let halo = BoxShadow {
+                color: color.opacity(0.45),
+                offset: point(px(0.), px(0.)),
+                blur_radius: px(6.),
+                spread_radius: px(0.),
+                inset: false,
+            };
             let [x, y, w, h] = led.place;
             div()
                 .absolute()
@@ -369,11 +419,13 @@ impl Main {
                 .top(relative(y))
                 .w(relative(w))
                 .h(relative(h))
-                .rounded(px(1.5))
+                .rounded(corner)
                 .bg(theme.border)
-                .child(div().size_full().rounded(px(1.5)).bg(glow(color)))
+                .when(color.a > 0., |s| s.shadow(vec![halo]))
+                .child(div().size_full().rounded(corner).bg(color))
         };
-        leds.into_iter().zip(colors).map(dot).collect()
+        let outline = (!around.is_empty()).then(|| outline(around));
+        outline.into_iter().chain(leds.into_iter().zip(colors).map(dot)).collect()
     }
 
     pub fn play_button(&self, theme: Theme, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -529,7 +581,14 @@ impl Main {
             }))
     }
 
-    fn hue_bar(&self, color: Rgb, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    /// For the lights with `Drag::Hue`, for the window with `Drag::Accent`.
+    pub fn hue_bar(
+        &self,
+        color: Rgb,
+        drag: Drag,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let hue = color.hue();
         let part = |i: u32| {
             let stop = |i: u32, at| linear_color_stop(solid(Rgb::from_hue(f64::from(i) / 6.)), at);
@@ -559,7 +618,7 @@ impl Main {
             .rounded(px(10.))
             .bg(theme.surface)
             .focus_visible(focus_ring(theme))
-            .child(crate::widgets::measure(self.sliders[Drag::Hue as usize].clone()))
+            .child(crate::widgets::measure(self.sliders[drag as usize].clone()))
             .child(div().flex().w_full().h(px(14.)).children((0..6).map(part)))
             .child(
                 div().absolute().top_0().left_0().right(thumb::SIZE).h_full().child(
@@ -575,14 +634,17 @@ impl Main {
             )
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                    this.start_drag(Drag::Hue, event, cx);
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    this.start_drag(drag, event, cx);
                 }),
             )
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                 if let Some(step) = arrow(event) {
-                    let turn = f64::from(step) / 100.;
-                    this.choose(|l| l.color = Rgb::from_hue(l.color.hue() + turn), cx);
+                    let next = Rgb::from_hue(color.hue() + f64::from(step) / 100.);
+                    match drag {
+                        Drag::Accent => this.pick_accent(next, cx),
+                        _ => this.choose(|l| l.color = next, cx),
+                    }
                 }
             }))
     }
@@ -629,7 +691,13 @@ pub fn line(id: &'static str, open: bool, row: Div, theme: Theme) -> Room {
     room(id, open, row.border_t_1().border_color(theme.border), theme)
 }
 
-fn swatches(current: Rgb, size: f32, theme: Theme, cx: &mut Context<Main>) -> Div {
+type Pick = fn(&mut Main, Rgb, &mut Context<Main>);
+
+fn pick_light(main: &mut Main, color: Rgb, cx: &mut Context<Main>) {
+    main.choose(|l| l.color = color, cx);
+}
+
+pub fn swatches(current: Rgb, size: f32, pick: Pick, theme: Theme, cx: &mut Context<Main>) -> Div {
     div().flex().flex_none().gap(px(4.)).children(swatch_colors().map(|(value, name)| {
         let color = Rgb((value >> 16) as u8, (value >> 8) as u8, value as u8);
         let selected = color == current;
@@ -652,7 +720,7 @@ fn swatches(current: Rgb, size: f32, theme: Theme, cx: &mut Context<Main>) -> Di
                     .border_color(theme.text_muted.opacity(0.35))
                     .bg(solid(color)),
             )
-            .on_click(cx.listener(move |this, _, _, cx| this.choose(|l| l.color = color, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| pick(this, color, cx)))
     }))
 }
 
@@ -667,6 +735,53 @@ pub fn solid(color: Rgb) -> Hsla {
 }
 
 /// A light over an unlit LED: a darker light is a more transparent one.
+/// The colors of the light around a mouse, from its front to its back.
+const OUTLINE: usize = 24;
+
+/// A line of light along the edge of a mouse, with one color for each band from top to bottom.
+fn outline(colors: Vec<Rgb>) -> Div {
+    let paint = move |all: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
+        // In the units of the drawing, which leaves 2 of them free on each side.
+        let unit = all.size.width / 70.;
+        let edge = all.inset(unit * 2.);
+        // On whole pixels, or two bands would both draw the one between them.
+        let scale = window.scale_factor();
+        let at = |i: usize| {
+            let y = all.top() + all.size.height * (i as f32 / colors.len() as f32);
+            px((f32::from(y) * scale).round() / scale)
+        };
+        for (i, color) in colors.iter().enumerate() {
+            let color = glow(*color);
+            if color.a == 0. {
+                continue;
+            }
+            // Beyond the drawing at both ends, where its shine goes.
+            let above = if i == 0 { unit * 6. } else { px(0.) };
+            let below = if i + 1 == colors.len() { unit * 6. } else { px(0.) };
+            let band = Bounds::from_corners(
+                point(all.left() - unit * 6., at(i) - above),
+                point(all.right() + unit * 6., at(i + 1) + below),
+            );
+            window.with_content_mask(Some(ContentMask { bounds: band }), |window| {
+                // The shine, and then the line itself.
+                for (width, share) in [(8., 0.1), (5., 0.2), (2.2, 1.)] {
+                    let ring = edge.dilate(unit * (width / 2.));
+                    let line = quad(
+                        ring,
+                        unit * (32. + width / 2.),
+                        gpui::transparent_black(),
+                        unit * width,
+                        color.opacity(share),
+                        BorderStyle::Solid,
+                    );
+                    window.paint_quad(line);
+                }
+            });
+        }
+    };
+    div().absolute().inset_0().child(canvas(|_, _, _| (), paint).size_full())
+}
+
 fn glow(color: Rgb) -> Hsla {
     let max = color.0.max(color.1).max(color.2);
     if max == 0 {

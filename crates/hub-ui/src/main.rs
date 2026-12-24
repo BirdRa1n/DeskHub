@@ -3,6 +3,7 @@
 
 mod assets;
 mod chart;
+mod computer_page;
 mod curve;
 mod desk_page;
 mod device_page;
@@ -14,6 +15,7 @@ mod settings_page;
 mod stage;
 mod text_field;
 mod theme;
+mod theme_row;
 mod tray_panel;
 mod update_section;
 mod widgets;
@@ -27,27 +29,29 @@ use std::time::{Duration, Instant};
 use gpui::{
     AnimationExt, App, Bounds, BoxShadow, Context, Div, FocusHandle, FontWeight, KeyBinding,
     MouseButton, MouseDownEvent, Pixels, Role, ScrollHandle, SharedString, Size, Stateful, Window,
-    WindowAppearance, WindowControlArea, actions, div, point, prelude::*, px,
+    WindowAppearance, WindowControlArea, actions, div, linear_color_stop, linear_gradient, point,
+    prelude::*, px,
 };
 use hub_core::{
-    AlertRule, Design, DeviceKind, DeviceState, Level, Link, Palette, Sample, Settings, Snapshot,
+    AlertRule, Design, DeviceKind, DeviceState, Level, Link, Sample, Settings, Snapshot, Status,
     branding::APP_NAME, say,
 };
 use hub_ipc::{Request, Response};
 use jiff::Zoned;
 
 use chart::Range;
+use computer_page::Computer;
 use desk_page::DeskEditor;
 use fans_page::FanEditor;
 use guide::Guide;
 use lighting_page::LightEditor;
 use motion::{Arrival, Look, Motion, between, blend, spring};
 use settings_page::SettingsEditor;
-use theme::Theme;
+use theme::{Paint, Theme};
 use update_section::downloading;
 use widgets::{
-    Spot, button, caption, card, control, drawing, drawing_of, focus_ring, glide, icon, ink,
-    level_bar, level_color, mark, percent, small, touch,
+    Spot, button, caption, card, chip, control, drawing, drawing_of, focus_ring, glide, icon, ink,
+    level_bar, level_color, level_now, lifted, logo, mark, percent, small, touch,
 };
 
 actions!(hub, [FocusNext, FocusPrevious, Back]);
@@ -68,6 +72,8 @@ const INSET: f32 = 10.;
 /// The button that hides and shows the sidebar.
 const TOGGLE: f32 = 28.;
 /// Of the page.
+/// The widest a page gets. Longer lines and larger pictures do not help anybody.
+const WIDEST_PAGE: f32 = 1320.;
 const PAGE_LEFT: f32 = 24.;
 /// The three buttons of macOS, from the left, and where they end.
 const LIGHTS: f32 = 22.;
@@ -85,6 +91,7 @@ enum Agent {
 enum Page {
     Dashboard,
     Desk,
+    Computer,
     Fans,
     Settings,
     /// By id. The dashboard shows while there is no such device.
@@ -106,12 +113,13 @@ enum Drag {
     Speed,
     Hue,
     Fan,
+    Accent,
 }
 
 struct Main {
     agent: Agent,
     /// Both are kept while the agent does not answer.
-    palette: Palette,
+    paint: Paint,
     design: Design,
     page: Page,
     /// How much of the sidebar is shown, from 0 to 1.
@@ -146,11 +154,12 @@ struct Main {
     draft: Option<(String, AlertRule)>,
     dragging: Option<Drag>,
     saving: bool,
-    sliders: [Rc<Cell<Bounds<Pixels>>>; 5],
+    sliders: [Rc<Cell<Bounds<Pixels>>>; 6],
 
     lights: LightEditor,
     desk: DeskEditor,
     fans: FanEditor,
+    computer: Computer,
     settings: SettingsEditor,
     guide: Guide,
 }
@@ -172,7 +181,7 @@ impl Main {
         let font = system_font(cx);
         Self {
             agent: Agent::Connecting,
-            palette: Palette::default(),
+            paint: Paint::new(&Settings::default(), window.appearance()),
             design: Design::default(),
             page: Page::Dashboard,
             sidebar: Motion::at(1.),
@@ -199,6 +208,7 @@ impl Main {
             lights: LightEditor::default(),
             desk: DeskEditor::new(cx),
             fans: FanEditor::default(),
+            computer: Computer::default(),
             settings: SettingsEditor::default(),
             guide: Guide::default(),
         }
@@ -290,6 +300,14 @@ impl Main {
         self.settle();
         if self.page == Page::Settings {
             self.load_startup(cx);
+            // Its card has an edge and a margin.
+            let width = self.page_width() - 40.;
+            if let Some(palette) = self.snapshot().map(|s| s.settings.palette) {
+                self.settings.themes.show(palette, width);
+            }
+        }
+        if self.page == Page::Computer {
+            self.follow_computer(cx);
         }
         self.close_fan();
         if self.page == Page::Fans {
@@ -322,25 +340,26 @@ impl Main {
         let spot = Spot::default();
         let item = |id: String, label: SharedString, glyph, selected: bool| {
             let ground = if selected { theme.accent } else { theme.sidebar };
+            let tint = theme.tint();
             control(id, label.clone(), theme)
                 .aria_selected(selected)
                 .flex()
                 .flex_none()
                 .items_center()
                 .gap(px(10.))
-                .h(px(32.))
-                .px(px(9.))
-                .rounded(px(8.))
+                .h(px(36.))
+                .px(px(10.))
+                .rounded(px(9.))
                 .border_color(gpui::transparent_black())
                 .bg(gpui::transparent_black())
                 .focus_visible(move |s| focus_ring(theme)(s).bg(ground))
                 .when(selected, |s| s.font_weight(FontWeight::SEMIBOLD))
                 .child(touch(!selected, 8., theme))
                 .when(selected, |s| s.child(mark(spot.clone())))
-                .child(icon(glyph, 18., theme.quiet_accent).with_spring(
+                .child(icon(glyph, 18., tint).with_spring(
                     "tint",
                     spring(selected),
-                    move |s, share| s.text_color(blend(theme.quiet_accent, theme.on_accent, share)),
+                    move |s, share| s.text_color(blend(tint, theme.on_accent, share)),
                 ))
                 .child(div().flex_1().truncate().child(ink(label, theme.text, selected, theme)))
         };
@@ -348,7 +367,9 @@ impl Main {
         let on_desk = self.page == Page::Desk;
         let on_settings = self.page == Page::Settings;
         let on_fans = self.page == Page::Fans;
-        let on_dashboard = current.is_none() && !on_desk && !on_fans && !on_settings;
+        let on_computer = self.page == Page::Computer;
+        let on_dashboard =
+            current.is_none() && !on_computer && !on_desk && !on_fans && !on_settings;
         let dashboard = item(
             "nav".into(),
             say!("Dashboard", "Visão geral", "Resumen", "Übersicht").into(),
@@ -365,6 +386,13 @@ impl Main {
             on_desk,
         )
         .on_click(cx.listener(|this, _, _, cx| this.show(Page::Desk, cx)));
+        let computer = item(
+            "nav-computer".into(),
+            say!("Computer", "Computador", "Computadora", "Computer").into(),
+            "display.svg",
+            on_computer,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.show(Page::Computer, cx)));
         let fans = item(
             "nav-fans".into(),
             say!("Fans", "Ventoinhas", "Ventiladores", "Lüfter").into(),
@@ -394,14 +422,14 @@ impl Main {
             let selected = current == Some(device.id.as_str());
             devices.push(
                 item(format!("nav-{id}"), label, assets::icon(device.kind), selected)
-                    .children(device.level.map(|level| {
+                    .children(level_now(device).map(|level| {
                         let usb = device.link == Link::Usb;
                         let color = level_color(device, theme.text_muted, theme);
                         div()
                             .flex_none()
                             .when(device.is_low(), |s| s.font_weight(FontWeight::BOLD))
                             .text_right()
-                            .child(ink(percent(level.percent), color, selected, theme))
+                            .child(ink(level, color, selected, theme))
                             // Below the level, as the name needs the room beside it.
                             .when(usb, |s| {
                                 let usb = div().text_size(px(10.)).line_height(px(11.)).child(ink(
@@ -424,12 +452,13 @@ impl Main {
             .flex_none()
             .items_center()
             .h(px(TOGGLE))
-            .mb(px(8.))
-            .pl(px(10.))
-            .text_size(px(13.))
-            .font_weight(FontWeight::SEMIBOLD)
+            .mb(px(12.))
+            .gap(px(9.))
+            .pl(px(6.))
+            .text_size(px(15.))
+            .font_weight(FontWeight::BOLD)
             .when(OWN_TITLE_BAR, |s| s.window_control_area(WindowControlArea::Drag))
-            .when(!MAC, |s| s.child(APP_NAME));
+            .when(!MAC, |s| s.child(logo(24., theme)).child(APP_NAME));
         let shadow = BoxShadow {
             color: gpui::black().opacity(0.12),
             offset: point(px(0.), px(8.)),
@@ -453,7 +482,7 @@ impl Main {
             .border_color(theme.border)
             .bg(theme.sidebar)
             .shadow(vec![shadow])
-            .child(glide("sidebar-chosen", format!("{:?}", self.page), spot, 8., theme.accent))
+            .child(glide("sidebar-chosen", format!("{:?}", self.page), spot, 9., theme.vivid()))
             .child(title)
             .child(
                 div()
@@ -466,6 +495,7 @@ impl Main {
                     .overflow_y_scroll()
                     .child(dashboard)
                     .child(desk)
+                    .child(computer)
                     .child(fans)
                     .when(!devices.is_empty(), |s| {
                         s.child(
@@ -486,7 +516,6 @@ impl Main {
             .child(settings.mt(px(8.)))
     }
 
-    /// Hides the sidebar or brings it back.
     /// Where the button for the sidebar is while that is hidden, from the left and from the top.
     fn toggle_alone(&self, window: &Window) -> (f32, f32) {
         match () {
@@ -521,7 +550,6 @@ impl Main {
             )
         };
         let ground = match open {
-            0. => theme.background,
             1. => theme.sidebar,
             // Over the edge between both.
             _ => gpui::transparent_black(),
@@ -554,22 +582,28 @@ impl Main {
     /// The width that a page has for its content.
     fn page_width(&self) -> f32 {
         let sidebar = (SIDEBAR + INSET) * self.sidebar.value();
-        f32::from(self.size.width) - sidebar - 56.
+        (f32::from(self.size.width) - sidebar - 56.).min(WIDEST_PAGE)
+    }
+
+    /// On a very wide screen a page stays together in the middle: the room on each side of it.
+    fn page_margin(&self) -> f32 {
+        let sidebar = (SIDEBAR + INSET) * self.sidebar.value();
+        let free = f32::from(self.size.width) - sidebar - 56. - self.page_width();
+        free.max(0.) / 2.
     }
 
     fn dashboard(&self, snapshot: &Snapshot, theme: Theme, cx: &mut Context<Self>) -> Div {
         let now = Zoned::now();
         // The most urgent one gets the most room.
         let first = most_urgent(&snapshot.devices);
-        let mut groups = [Vec::new(), Vec::new(), Vec::new()];
+        let mut groups = [Vec::new(), Vec::new()];
         for device in &snapshot.devices {
             let rows = match () {
                 () if first.is_some_and(|first| first.id == device.id) => continue,
                 () if device.needs_attention() => &mut groups[0],
-                () if device.has_battery() => &mut groups[1],
-                () => &mut groups[2],
+                () => &mut groups[1],
             };
-            rows.push(self.device_row(device, &now, rows.is_empty(), theme, cx));
+            rows.push(self.device_card(device, snapshot, &now, theme, cx));
         }
         let titles = [
             say!(
@@ -578,9 +612,13 @@ impl Main {
                 "También necesitan atención",
                 "Braucht ebenfalls Aufmerksamkeit"
             ),
-            say!("Batteries", "Baterias", "Baterías", "Akkus"),
-            say!("Plugged in", "Conectado", "Conectado", "Angeschlossen"),
+            say!("Devices", "Dispositivos", "Dispositivos", "Geräte"),
         ];
+        let columns = match self.page_width() {
+            width if width > 1080. => 4,
+            width if width > 740. => 3,
+            _ => 2,
+        };
         div()
             .flex()
             .flex_col()
@@ -588,9 +626,11 @@ impl Main {
                 Some(device) => self.hero(device, &now, theme, cx).into_any_element(),
                 None => muted(wording::overview(snapshot), theme).into_any_element(),
             })
+            .child(self.overview(snapshot, theme, cx))
             .children(titles.into_iter().zip(groups).filter(|(_, rows)| !rows.is_empty()).map(
                 |(title, rows)| {
-                    div().child(caption(title, theme)).child(card(theme).children(rows))
+                    let grid = div().grid().grid_cols(columns).gap(px(14.)).children(rows);
+                    div().child(caption(title, theme)).child(grid)
                 },
             ))
     }
@@ -618,7 +658,12 @@ impl Main {
             .pr(px(34.))
             .rounded(px(18.))
             .border_color(theme.warning_subtle)
-            .bg(theme.warning_subtle)
+            .bg(linear_gradient(
+                100.,
+                linear_color_stop(theme.warning_subtle, 0.4),
+                linear_color_stop(blend(theme.warning_subtle, theme.warning_strong, 0.3), 1.),
+            ))
+            .when(!theme.is_stage(), |s| s.shadow(lifted()))
             .text_color(theme.on_warning)
             .child(
                 div()
@@ -659,50 +704,56 @@ impl Main {
             }))
     }
 
-    fn device_row(
-        &self,
-        device: &DeviceState,
-        now: &Zoned,
-        first: bool,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let summary = wording::summary(device, now);
-        let level = device.level.map(|l| format!("{}%", l.percent));
-        let label = match &level {
-            Some(level) => format!("{}, {level}, {summary}", device.name),
-            None => format!("{}, {summary}", device.name),
-        };
-        let id = device.id.clone();
-        let alert = device.needs_attention();
-        control(format!("row-{id}"), label.into(), theme)
-            .flex()
-            .flex_none()
-            .items_center()
-            .h(px(66.))
-            .pr(px(18.))
-            .bg(theme.surface)
-            .border_color(gpui::transparent_black())
-            .rounded(px(13.))
-            .child(touch(true, 13., theme))
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .w(px(92.))
-                    .justify_center()
-                    .child(drawing(device, 66., 44., theme)),
+    /// The state of everything in a few numbers, which lead to their pages.
+    fn overview(&self, snapshot: &Snapshot, theme: Theme, cx: &mut Context<Self>) -> Div {
+        let devices = &snapshot.devices;
+        let there = devices.iter().filter(|d| d.status != Status::Disconnected).count();
+        let lowest = devices.iter().filter(|d| d.has_battery() && !d.is_on_cable());
+        let lowest = lowest.filter_map(|d| Some((d.level?.percent, d))).min_by_key(|(p, _)| *p);
+        let mut tiles = vec![(
+            "device.svg",
+            say!(["{} of {}", "{} de {}", "{} de {}", "{} von {}"], there, devices.len()),
+            SharedString::from(say!(
+                "Devices connected",
+                "Dispositivos conectados",
+                "Dispositivos conectados",
+                "Geräte verbunden"
+            )),
+            Page::Dashboard,
+        )];
+        tiles.extend(lowest.map(|(percent, device)| {
+            let hint = say!(
+                [
+                    "Lowest battery: {}",
+                    "Menor bateria: {}",
+                    "Batería más baja: {}",
+                    "Niedrigster Akku: {}"
+                ],
+                device.name
+            );
+            ("bolt.svg", format!("{percent}%"), hint.into(), Page::Device(device.id.clone()))
+        }));
+        tiles.extend(wording::lights_now(&snapshot.desk, devices).map(|now| {
+            (
+                "sun.svg",
+                now,
+                say!("Lights now", "Luzes agora", "Luces ahora", "Licht jetzt").into(),
+                Page::Desk,
             )
-            .child(
-                // The line begins under the names.
-                div()
+        }));
+        div().flex().gap(px(14.)).mt(px(16.)).children(tiles.into_iter().map(
+            |(glyph, value, hint, page)| {
+                let leads = page != Page::Dashboard;
+                let tile = card(theme)
+                    .id(glyph)
+                    .relative()
                     .flex()
                     .flex_1()
                     .min_w_0()
-                    .h_full()
                     .items_center()
-                    .gap(px(20.))
-                    .when(!first, |s| s.border_t_1().border_color(theme.border))
+                    .gap(px(14.))
+                    .p(px(14.))
+                    .child(chip(glyph, 42., theme))
                     .child(
                         div()
                             .flex_1()
@@ -710,32 +761,112 @@ impl Main {
                             .child(
                                 div()
                                     .truncate()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(device.name.clone()),
+                                    .text_size(px(20.))
+                                    .line_height(px(26.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(value.clone()),
                             )
-                            .child(
-                                small(summary, theme)
-                                    .truncate()
-                                    .when(alert, |s| s.text_color(theme.warning)),
-                            ),
+                            .child(small(hint.clone(), theme).truncate()),
+                    );
+                tile.when(leads, |s| {
+                    s.role(Role::Button)
+                        .aria_label(format!("{hint}, {value}"))
+                        .focusable()
+                        .tab_stop(true)
+                        .cursor_pointer()
+                        .focus_visible(focus_ring(theme))
+                        .child(touch(true, 15., theme))
+                        .on_click(cx.listener(move |this, _, _, cx| this.show(page.clone(), cx)))
+                })
+            },
+        ))
+    }
+
+    /// A device with its picture. One with lights shows them, as they are at the moment.
+    fn device_card(
+        &self,
+        device: &DeviceState,
+        snapshot: &Snapshot,
+        now: &Zoned,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let summary = wording::summary(device, now);
+        let level = wording::level(device);
+        let label = match &level {
+            Some(level) => format!("{}, {level}, {summary}", device.name),
+            None => format!("{}, {summary}", device.name),
+        };
+        let id = device.id.clone();
+        let alert = device.needs_attention();
+        let lit = device.lights.as_ref().and_then(|lights| match snapshot.desk.shared {
+            Some(shared) => Some(lights.nearest(shared)),
+            None => lights.lighting,
+        });
+        let (ground, art, leds) = match lit {
+            Some(lighting) => {
+                let dark = theme.unlit();
+                let path = snapshot.desk.path(&device.id, &snapshot.devices);
+                (theme.map, dark, self.led_dots(device, Some(lighting), path, dark))
+            }
+            None => (theme.background, theme, Vec::new()),
+        };
+        let picture = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .h(px(118.))
+            .rounded(px(11.))
+            .bg(ground)
+            .child(drawing_of(device.kind, 190., 88., leds, art));
+        control(format!("card-{id}"), label.into(), theme)
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .p(px(9.))
+            .rounded(px(16.))
+            .border_color(theme.border)
+            .bg(theme.surface)
+            .shadow(lifted())
+            .child(touch(true, 16., theme))
+            .child(picture)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(6.))
+                    .pt(px(11.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::BOLD)
+                            .child(device.name.clone()),
                     )
-                    .child(match device.level {
-                        Some(level) => div()
-                            .flex()
+                    .children(level_now(device).map(|level| {
+                        div()
                             .flex_none()
-                            .items_center()
-                            .child(div().w(px(170.)).child(level_bar(device, theme)))
-                            .child(
-                                div()
-                                    .w(px(66.))
-                                    .text_right()
-                                    .text_size(px(17.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(level_color(device, theme.text, theme))
-                                    .child(percent(level.percent)),
-                            ),
-                        None => div().child(icon("next.svg", 18., theme.text_muted)),
-                    }),
+                            .text_size(px(17.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(level_color(device, theme.text, theme))
+                            .child(level)
+                    })),
+            )
+            .child(
+                small(summary, theme)
+                    .truncate()
+                    .px(px(6.))
+                    .when(alert, |s| s.text_color(theme.warning)),
+            )
+            .child(
+                div()
+                    .px(px(6.))
+                    .pt(px(9.))
+                    .pb(px(6.))
+                    .when(device.level.is_some(), |s| s.child(level_bar(device, theme))),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.show(Page::Device(id.clone()), cx);
@@ -747,11 +878,12 @@ impl Main {
         let alone = self.toggle_alone(window);
         // The title makes room for the button that stands alone.
         let room = if OWN_TITLE_BAR { 0. } else { alone.0 + TOGGLE + 12. - PAGE_LEFT };
+        let margin = self.page_margin();
         let title = div()
             .flex_none()
             .min_h(px(if OWN_TITLE_BAR { 36. } else { 54. }))
-            .pl(px(PAGE_LEFT + room * (1. - open)))
-            .pr(px(32.))
+            .pl(px(PAGE_LEFT + (room * (1. - open)).max(margin)))
+            .pr(px(32. + margin))
             .when(!OWN_TITLE_BAR, |s| s.pt(px(17.)))
             .children(self.title(theme, cx).map(|title| title.opacity(self.arrival.value())));
         div()
@@ -759,7 +891,6 @@ impl Main {
             .flex()
             .size_full()
             .when(open > 0., |s| s.child(self.sidebar(theme, cx)))
-            .child(self.sidebar_button(alone, theme, cx))
             .child(
                 div()
                     .flex()
@@ -776,12 +907,14 @@ impl Main {
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
-                            .pl(px(PAGE_LEFT))
-                            .pr(px(32.))
+                            .pl(px(PAGE_LEFT + margin))
+                            .pr(px(32. + margin))
                             .pb(px(24.))
                             .child(self.arriving(self.content(theme, cx))),
                     ),
             )
+            // Above the row that moves the window, which would get its clicks.
+            .child(self.sidebar_button(alone, theme, cx))
     }
 
     /// Stays in place while the page scrolls. `None` where the page says what is wrong.
@@ -807,6 +940,7 @@ impl Main {
             Page::Settings => {
                 page_title(say!("Settings", "Configurações", "Ajustes", "Einstellungen"))
             }
+            Page::Computer => page_title(say!("Computer", "Computador", "Computadora", "Computer")),
             Page::Fans => page_title(say!("Fans", "Ventoinhas", "Ventiladores", "Lüfter"))
                 .children(self.fans_state(theme)),
             _ if let Some(device) = self.opened() => self.device_title(device, theme, cx),
@@ -833,7 +967,7 @@ impl Main {
         .border_color(theme.border)
         .bg(theme.surface)
         .child(touch(true, 16., theme))
-        .child(icon("bolt.svg", 16., theme.quiet_accent))
+        .child(icon("bolt.svg", 16., theme.tint()))
         .child(say!("Read all now", "Ler tudo agora", "Leer todo ahora", "Alle jetzt lesen"))
         .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx)))
     }
@@ -857,6 +991,9 @@ impl Main {
         };
         if self.page == Page::Settings {
             return self.settings_page(snapshot, theme, cx);
+        }
+        if self.page == Page::Computer {
+            return self.computer_page(theme);
         }
         if self.page == Page::Fans {
             return self.fans_page(theme, cx);
@@ -1050,17 +1187,19 @@ fn window_buttons(window: &Window, theme: Theme) -> Div {
 
 impl Render for Main {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(snapshot) = self.snapshot() {
-            (self.palette, self.design) = (snapshot.settings.palette, snapshot.settings.design);
+        if let Some(settings) = self.snapshot().map(|s| s.settings) {
+            self.paint = Paint::new(&settings, window.appearance());
+            self.design = settings.design;
         }
         (self.size, self.appearance) = (window.viewport_size(), window.appearance());
         let (now, still) = (Instant::now(), cx.reduce_motion());
-        let (palette, design, appearance) = (self.palette, self.design, self.appearance);
+        let (paint, design) = (self.paint, self.design);
         let mut moves = self.sidebar.step(now, still);
         moves |= self.arrival.step(&self.page, now, still);
         moves |= self.step_fans(now, still);
         moves |= self.step_desk(now, still);
         moves |= self.step_preview();
+        moves |= self.settings.themes.step(now, still);
         moves |= self.step_guide(now, still);
         if let Some(lighting) = self.lighting() {
             self.lights.last = lighting;
@@ -1069,11 +1208,11 @@ impl Render for Main {
             self.settings.downloaded = percent;
         }
         if self.look.is_none() && self.snapshot().is_some() {
-            self.look = Some(Look::new(palette, design, appearance));
+            self.look = Some(Look::new(paint, design));
             self.place_lights(window);
         }
         if let Some(look) = &mut self.look
-            && look.step(palette, design, appearance, now, still)
+            && look.step(paint, design, now, still)
         {
             moves = true;
             self.place_lights(window);
@@ -1083,8 +1222,9 @@ impl Render for Main {
         }
         let (theme, seen) = match &self.look {
             Some(look) => (look.theme(), look.fade()),
-            None => (Theme::new(palette, design, appearance), 1.),
+            None => (Theme::new(paint, design), 1.),
         };
+        self.lights.begin_frame(still);
         let whole = match (&self.agent, theme.design) {
             // Which design was chosen is not known yet.
             (Agent::Connecting, _) => title_bar(window, theme),
@@ -1094,6 +1234,9 @@ impl Render for Main {
             (_, Design::Panel) => self.panel(window, theme, cx),
             (_, Design::Stage) => self.stage(window, theme, cx),
         };
+        if !moves && self.lights.glows() {
+            window.request_animation_frame();
+        }
         // After the guide the window itself comes in.
         let share = if self.guide_step().is_none() { self.guide_share() } else { 1. };
         let whole = whole.when(share < 1., |s| s.opacity(share));
@@ -1124,7 +1267,7 @@ impl Render for Main {
                 }
             }))
             .size_full()
-            .bg(theme.background)
+            .bg(theme.backdrop())
             .text_color(theme.text)
             .font_family(self.font.clone())
             .text_size(px(14.))

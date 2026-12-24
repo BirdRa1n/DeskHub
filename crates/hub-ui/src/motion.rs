@@ -6,15 +6,19 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Bounds, Hsla, Pixels, Rgba, SharedString, SpringAnimation, SpringConfig, SpringState,
-    WindowAppearance, bounds, point, px, size,
+    Bounds, Hsla, Pixels, Rgba, SharedString, SpringAnimation, SpringConfig, SpringState, bounds,
+    point, px, size,
 };
-use hub_core::{Design, Palette};
+use hub_core::{Design, Rgb};
 
-use crate::theme::Theme;
+use crate::theme::{Paint, Theme};
 
 /// Damped just enough to not swing, like the panels of macOS. It covers 95% of its way in 0.24 s.
 const SPRING: SpringConfig = SpringConfig::new(400., 40., 1.);
+/// For the colors of the whole window, slow enough to be seen: 95% in 0.6 s.
+const SLOW: SpringConfig = SpringConfig::new(64., 16., 1.);
+/// The time in which a light covers 63% of the way to its new color.
+const LIGHT: f32 = 0.18;
 /// So close to its end, a motion is over.
 const REST: f32 = 0.001;
 /// The same for a length in pixels.
@@ -52,12 +56,17 @@ pub struct Motion {
     end: f32,
     at: Instant,
     rest: f32,
+    spring: SpringConfig,
 }
 
 impl Motion {
     pub fn at(value: f32) -> Self {
         let state = SpringState { position: value, velocity: 0. };
-        Self { state, end: value, at: Instant::now(), rest: REST }
+        Self { state, end: value, at: Instant::now(), rest: REST, spring: SPRING }
+    }
+
+    pub fn slow(value: f32) -> Self {
+        Self { spring: SLOW, ..Self::at(value) }
     }
 
     /// In pixels.
@@ -79,8 +88,8 @@ impl Motion {
         }
         let time = now.saturating_duration_since(self.at).min(LONGEST);
         self.at = now;
-        self.state = SPRING.step(self.state, self.end, time.as_secs_f32());
-        if still || SPRING.is_settled(self.state, self.end, self.rest) {
+        self.state = self.spring.step(self.state, self.end, time.as_secs_f32());
+        if still || self.spring.is_settled(self.state, self.end, self.rest) {
             self.state = SpringState { position: self.end, velocity: 0. };
         }
         self.moves()
@@ -101,6 +110,58 @@ impl Motion {
 
 pub fn between(from: f32, to: f32, share: f32) -> f32 {
     from + (to - from) * share
+}
+
+/// The lights of one drawing, which go to new colors instead of jumping there. Without a start and
+/// an end, so that they also follow a color that is still being dragged.
+pub struct Glow {
+    shown: Vec<[f32; 3]>,
+    at: Instant,
+    moves: bool,
+}
+
+impl Glow {
+    pub fn new(colors: &[Rgb], now: Instant) -> Self {
+        Self { shown: colors.iter().map(|c| channels(*c)).collect(), at: now, moves: false }
+    }
+
+    /// Goes on to this moment, or to `colors` at once.
+    pub fn step(&mut self, colors: &[Rgb], now: Instant, at_once: bool) -> Vec<Rgb> {
+        if at_once || self.shown.len() != colors.len() {
+            *self = Self::new(colors, now);
+            return colors.to_vec();
+        }
+        let time = now.saturating_duration_since(self.at).min(LONGEST).as_secs_f32();
+        let share = 1. - (-time / LIGHT).exp();
+        self.at = now;
+        self.moves = false;
+        for (shown, color) in self.shown.iter_mut().zip(colors) {
+            let end = channels(*color);
+            if (0..3).all(|i| (shown[i] - end[i]).abs() < 1.) {
+                *shown = end;
+                continue;
+            }
+            self.moves = true;
+            *shown = [0, 1, 2].map(|i| between(shown[i], end[i], share));
+        }
+        self.shown
+            .iter()
+            .map(|c| c.map(|c| c.round() as u8))
+            .map(|[r, g, b]| Rgb(r, g, b))
+            .collect()
+    }
+
+    pub fn moves(&self) -> bool {
+        self.moves
+    }
+
+    pub fn rest(&mut self) {
+        self.moves = false;
+    }
+}
+
+fn channels(color: Rgb) -> [f32; 3] {
+    [color.0, color.1, color.2].map(f32::from)
 }
 
 /// The way from one color to another one.
@@ -369,7 +430,7 @@ fn sides(b: Bounds<Pixels>) -> [f32; 4] {
 
 /// The colors and the design as they are drawn, on their way to the chosen ones.
 pub struct Look {
-    chosen: (Palette, WindowAppearance),
+    chosen: Paint,
     /// For Panel and for Stage.
     from: [Theme; 2],
     to: [Theme; 2],
@@ -381,31 +442,24 @@ pub struct Look {
 const DESIGNS: [Design; 2] = [Design::Panel, Design::Stage];
 
 impl Look {
-    pub fn new(palette: Palette, design: Design, appearance: WindowAppearance) -> Self {
-        let themes = DESIGNS.map(|design| Theme::new(palette, design, appearance));
+    pub fn new(paint: Paint, design: Design) -> Self {
+        let themes = DESIGNS.map(|design| Theme::new(paint, design));
         Self {
-            chosen: (palette, appearance),
+            chosen: paint,
             from: themes,
             to: themes,
-            colors: Motion::at(1.),
+            colors: Motion::slow(1.),
             design: Motion::at(design as u8 as f32),
         }
     }
 
     /// Follows the choice to this moment. Whether something still moves.
-    pub fn step(
-        &mut self,
-        palette: Palette,
-        design: Design,
-        appearance: WindowAppearance,
-        now: Instant,
-        still: bool,
-    ) -> bool {
-        if self.chosen != (palette, appearance) {
+    pub fn step(&mut self, paint: Paint, design: Design, now: Instant, still: bool) -> bool {
+        if self.chosen != paint {
             self.from = DESIGNS.map(|design| self.colors_of(design));
-            self.to = DESIGNS.map(|design| Theme::new(palette, design, appearance));
-            self.chosen = (palette, appearance);
-            self.colors = Motion::at(0.);
+            self.to = DESIGNS.map(|design| Theme::new(paint, design));
+            self.chosen = paint;
+            self.colors = Motion::slow(0.);
             self.colors.go(1., now);
         }
         self.design.go(design as u8 as f32, now);
@@ -440,7 +494,8 @@ impl Look {
 
 #[cfg(test)]
 mod tests {
-    use gpui::WindowAppearance::{Dark, Light};
+    use gpui::WindowAppearance::{self, Dark, Light};
+    use hub_core::{Palette, Settings};
 
     use super::*;
 
@@ -455,6 +510,10 @@ mod tests {
             assert!(values.len() < 60, "rests within a second");
         }
         values
+    }
+
+    fn paint(palette: Palette, appearance: WindowAppearance) -> Paint {
+        Paint::new(&Settings { palette, ..Default::default() }, appearance)
     }
 
     #[test]
@@ -682,31 +741,54 @@ mod tests {
     #[test]
     fn colors_change_from_what_is_shown() {
         let mut now = Instant::now();
-        let mut look = Look::new(Palette::Graphite, Design::Panel, Light);
+        let mut look = Look::new(paint(Palette::Graphite, Light), Design::Panel);
         let first = look.theme();
-        assert!(!look.step(Palette::Graphite, Design::Panel, Light, now, false));
-        assert!(look.step(Palette::Moss, Design::Panel, Light, now, false));
+        assert!(!look.step(paint(Palette::Graphite, Light), Design::Panel, now, false));
+        assert!(look.step(paint(Palette::Moss, Light), Design::Panel, now, false));
         assert_eq!(look.theme().accent, first.accent, "the first frame is the old one");
         now += FRAME * 4;
-        look.step(Palette::Moss, Design::Panel, Light, now, false);
+        look.step(paint(Palette::Moss, Light), Design::Panel, now, false);
         let between = look.theme();
         assert_ne!(between.accent, first.accent);
-        look.step(Palette::Moss, Design::Panel, Dark, now, false);
+        look.step(paint(Palette::Moss, Dark), Design::Panel, now, false);
         assert_eq!(look.theme().accent, between.accent, "another choice begins here");
-        while look.step(Palette::Moss, Design::Panel, Dark, now, false) {
+        while look.step(paint(Palette::Moss, Dark), Design::Panel, now, false) {
             now += FRAME;
         }
-        let end = Theme::new(Palette::Moss, Design::Panel, Dark);
+        let end = Theme::new(paint(Palette::Moss, Dark), Design::Panel);
         assert_eq!(look.theme().accent, end.accent);
+    }
+
+    #[test]
+    fn lights_go_to_their_new_color_and_rest() {
+        let (blue, red) = ([Rgb(0, 0, 255)], [Rgb(255, 0, 0)]);
+        let mut now = Instant::now();
+        let mut glow = Glow::new(&blue, now);
+        assert_eq!(glow.step(&blue, now, false), blue);
+        assert!(!glow.moves(), "nothing changed");
+        // After a long rest the first frame does not jump to the end.
+        now += Duration::from_secs(60);
+        let first = glow.step(&red, now, false)[0];
+        assert!(first.0 > 0 && first.0 < 80 && first.2 > 175, "{first:?}");
+        let mut frames = 1;
+        while glow.moves() {
+            now += FRAME;
+            glow.step(&red, now, false);
+            frames += 1;
+        }
+        assert!((30..90).contains(&frames), "{frames}");
+        assert_eq!(glow.step(&red, now, false), red);
+        assert_eq!(glow.step(&blue, now, true), blue, "at once with reduced motion");
+        assert!(!glow.moves());
     }
 
     #[test]
     fn designs_change_while_nothing_can_be_seen() {
         let mut now = Instant::now();
-        let mut look = Look::new(Palette::Cobalt, Design::Panel, Light);
+        let mut look = Look::new(paint(Palette::Cobalt, Light), Design::Panel);
         assert_eq!((look.theme().design, look.fade()), (Design::Panel, 1.));
         let mut shown = Vec::new();
-        while look.step(Palette::Cobalt, Design::Stage, Light, now, false) {
+        while look.step(paint(Palette::Cobalt, Light), Design::Stage, now, false) {
             shown.push((look.theme().design, look.fade()));
             now += FRAME;
         }
@@ -715,7 +797,7 @@ mod tests {
         assert_eq!((look.theme().design, look.fade()), (Design::Stage, 1.));
         assert_eq!(
             look.theme().background,
-            Theme::new(Palette::Cobalt, Design::Stage, Light).background
+            Theme::new(paint(Palette::Cobalt, Light), Design::Stage).background
         );
     }
 }

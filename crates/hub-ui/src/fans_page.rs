@@ -9,8 +9,8 @@ use gpui::{
     Role, SharedString, Stateful, div, prelude::*, px, relative,
 };
 use hub_core::{
-    CurvePoint, Design, Fan, FanMode, FanReport, FanRule, FanState, HelperState, Sensor,
-    percent_at, say,
+    CurvePoint, Design, DeviceKind, Fan, FanMode, FanReport, FanRule, FanState, HelperState,
+    Sensor, percent_at, say,
 };
 use hub_ipc::{Request, Response};
 
@@ -20,14 +20,14 @@ use crate::motion::Folds;
 use crate::stage::{GAP, Scene, big, cell, column_row, gliding, grid, halves};
 use crate::theme::Theme;
 use crate::widgets::{
-    Notice, Slider, Spot, button, caption, card, choices, control, focus_ring, fold, group, icon,
-    inked, measure, notices, option, quiet_button, room, segments, slider, small, touch,
+    Notice, Slider, Spot, button, caption, card, choices, control, drawing_of, focus_ring, fold,
+    group, inked, measure, notices, option, quiet_button, room, segments, slider, small, touch,
 };
 use crate::{Drag, Main, Page, muted, wording};
 
-const EVERY: Duration = Duration::from_secs(2);
+pub const EVERY: Duration = Duration::from_secs(2);
 /// While another window is in front.
-const SELDOM: Duration = Duration::from_secs(10);
+pub const SELDOM: Duration = Duration::from_secs(10);
 const POINT: f32 = 16.;
 fn automatic() -> &'static str {
     say!(
@@ -436,7 +436,7 @@ impl Main {
             .border_color(gpui::transparent_black())
             .rounded(px(13.))
             .child(touch(!fixed, 13., theme))
-            .child(icon("fan.svg", 22., if open { theme.accent } else { theme.text_muted }))
+            .child(drawing_of(DeviceKind::Cooler, 40., 40., Vec::new(), theme))
             .child(
                 div()
                     .flex_1()
@@ -614,7 +614,13 @@ impl Main {
                     .items_center()
                     .gap(px(36.))
                     .h(px(height))
-                    .child(icon("fan.svg", height * 0.6, theme.text))
+                    .child(drawing_of(
+                        DeviceKind::Cooler,
+                        height * 0.8,
+                        height * 0.8,
+                        Vec::new(),
+                        theme,
+                    ))
                     .child(div().child(big(number)).child(say!("rpm", "rpm", "rpm", "U/min")));
                 let column = match mode {
                     FanMode::Fixed(percent) => column.child(column_row(
@@ -649,13 +655,13 @@ impl Main {
             let cell = cell(format!("fan-{id}"), label, selected, theme);
             cells.push(
                 gliding(cell, selected, &spot, theme)
-                    .child(inked(selected, theme, move |s, ink, _| {
+                    .child(inked(selected, theme, move |s, _, _| {
                         s.flex()
                             .flex_col()
                             .items_center()
                             .gap(px(1.))
                             .w_full()
-                            .child(icon("fan.svg", 30., ink).mb(px(6.)))
+                            .child(drawing_of(DeviceKind::Cooler, 40., 40., Vec::new(), theme))
                             .child(div().max_w_full().truncate().child(name))
                             .child(rpm)
                     }))

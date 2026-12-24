@@ -11,8 +11,8 @@ use hub_ipc::{Request, Response};
 use jiff::Zoned;
 
 use crate::motion::Motion;
-use crate::theme::Theme;
-use crate::widgets::{control, drawing, icon, level_color, percent, touch};
+use crate::theme::{Paint, Theme};
+use crate::widgets::{control, drawing, icon, level_color, level_now, touch};
 use crate::{Back, FocusNext, FocusPrevious, Page, system_font, windows, wording};
 
 pub const WIDTH: f32 = 324.;
@@ -182,7 +182,7 @@ impl TrayPanel {
 
     fn row(&self, device: &DeviceState, now: &Zoned, theme: Theme) -> Stateful<Div> {
         let state = wording::brief(device, now);
-        let level = device.level.map(|l| format!("{}%", l.percent));
+        let level = wording::level(device);
         let label = match &level {
             Some(level) => format!("{}, {level}, {state}", device.name),
             None => format!("{}, {state}", device.name),
@@ -221,13 +221,13 @@ impl TrayPanel {
                             .child(state),
                     ),
             )
-            .children(device.level.map(|level| {
+            .children(level_now(device).map(|level| {
                 div()
                     .flex_none()
                     .text_size(px(17.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(level_color(device, theme.text, theme))
-                    .child(percent(level.percent))
+                    .child(level)
             }))
             .on_click(move |_, window, cx| lead_to(Some(page.clone()), window, cx))
     }
@@ -304,8 +304,8 @@ impl Render for TrayPanel {
         let share = self.shown.value();
         let top = GAP * if self.above { share } else { 1. - share };
         // The same in both designs of the window.
-        let palette = self.snapshot.settings.palette;
-        let theme = Theme::new(palette, Design::Panel, window.appearance());
+        let settings = &self.snapshot.settings;
+        let theme = Theme::new(Paint::new(settings, window.appearance()), Design::Panel);
         let now = Zoned::now();
         let mut rows: Vec<AnyElement> = batteries(&self.snapshot)
             .into_iter()

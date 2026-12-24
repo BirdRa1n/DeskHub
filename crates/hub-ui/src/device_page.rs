@@ -9,13 +9,14 @@ use hub_ipc::{Request, Response};
 use jiff::Zoned;
 
 use std::rc::Rc;
+use std::time::Instant;
 
 use crate::chart::{self, Chart, Range};
 use crate::motion::{spring, toward};
 use crate::theme::Theme;
 use crate::widgets::{
-    Act, Notice, Slider, caption, card, drawing, focus_ring, group, level_color, notices, option,
-    percent, segments, settings_row, slider, small, switch, thumb,
+    Act, Notice, Slider, caption, card, drawing, focus_ring, group, level_color, level_now,
+    notices, option, segments, settings_row, slider, small, switch, thumb,
 };
 use crate::{Drag, Main, Tab, aside, assets, muted, page_title, wording};
 
@@ -104,6 +105,14 @@ impl Main {
     }
 
     pub fn drag(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.themes.is_held() {
+            if !event.dragging() {
+                self.end_drag(cx); // released outside the window
+            } else if self.settings.themes.pull(event.position.x, Instant::now()) {
+                cx.notify();
+            }
+            return;
+        }
         if self.dragging.is_none() && !self.is_moving_device() && !self.is_moving_point() {
             return;
         }
@@ -121,9 +130,14 @@ impl Main {
     pub fn end_drag(&mut self, cx: &mut Context<Self>) {
         self.drop_device(cx);
         self.drop_curve_point(cx);
+        if self.settings.themes.is_held() {
+            self.settings.themes.let_go(Instant::now());
+            cx.notify();
+        }
         match self.dragging.take() {
             Some(Drag::Alert) => self.save_rule(cx),
             Some(Drag::Fan) => self.save_fan(cx),
+            Some(Drag::Accent) => self.change_settings(|_| {}, cx),
             Some(_) => self.save_lighting(cx),
             None => {}
         }
@@ -143,6 +157,7 @@ impl Main {
             Drag::Brightness => self.change_lighting(|l| l.brightness = percent, cx),
             Drag::Fan => self.slide_fan(percent, cx),
             Drag::Speed => self.change_lighting(|l| l.speed = percent, cx),
+            Drag::Accent => self.show_accent(Rgb::from_hue(fraction.min(0.995).into()), cx),
             // The end of the bar is red again, which would throw the thumb back to the start.
             Drag::Hue => {
                 let hue = f64::from(fraction.min(0.995));
@@ -237,20 +252,16 @@ impl Main {
         match device.level {
             Some(level) => page
                 .child(
-                    div()
-                        .flex()
-                        .gap(px(12.))
-                        .child(self.level_card(device, level, &now, theme))
-                        .child(
-                            card(theme)
-                                .flex()
-                                .flex_1()
-                                .min_w_0()
-                                .flex_col()
-                                .px(px(20.))
-                                .py(px(16.))
-                                .child(self.history(device, level, &now, theme, cx)),
-                        ),
+                    div().flex().gap(px(12.)).child(self.level_card(device, &now, theme)).child(
+                        card(theme)
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_col()
+                            .px(px(20.))
+                            .py(px(16.))
+                            .child(self.history(device, level, &now, theme, cx)),
+                    ),
                 )
                 .child(group(life_rows(device, &now, theme), theme).mt(px(14.)))
                 .child(caption(say!("Alerts", "Avisos", "Avisos", "Warnungen"), theme))
@@ -283,7 +294,7 @@ impl Main {
         }
     }
 
-    fn level_card(&self, device: &DeviceState, level: Level, now: &Zoned, theme: Theme) -> Div {
+    fn level_card(&self, device: &DeviceState, now: &Zoned, theme: Theme) -> Div {
         let seen = wording::seen(device, now).unwrap_or_default();
         let current = device.status == Status::Active;
         let read = if current {
@@ -305,7 +316,7 @@ impl Main {
                     .line_height(px(56.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(level_color(device, theme.text, theme))
-                    .child(percent(level.percent)),
+                    .children(level_now(device)),
             )
             .child(div().mt(px(4.)).font_weight(FontWeight::SEMIBOLD).child(wording::title(device)))
             .child(small(format!("{read} {seen}, {}", wording::link(device.link)), theme))
@@ -349,7 +360,7 @@ impl Main {
             )
             .into(),
         };
-        let low = device.is_low() && !theme.is_stage();
+        let low = device.is_low();
         let end = now.timestamp().as_second().max(0) as u64;
         let (alert, cursor) = (self.rule(device).percent, self.cursor);
         // Another range stretches the time. Its logarithm, so that this looks even.

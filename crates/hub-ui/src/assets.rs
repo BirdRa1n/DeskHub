@@ -12,25 +12,45 @@ macro_rules! assets {
 }
 
 assets!(
+    "art-cooler-body",
+    "art-cooler-lines",
+    "art-cooler-shade",
+    "art-display-body",
+    "art-display-lines",
+    "art-display-shade",
     "art-gamepad-body",
     "art-gamepad-lines",
+    "art-gamepad-shade",
     "art-graphics-body",
     "art-graphics-lines",
+    "art-graphics-shade",
     "art-headset-body",
     "art-headset-lines",
+    "art-headset-shade",
     "art-keyboard-body",
     "art-keyboard-lines",
+    "art-keyboard-shade",
     "art-lighting-body",
     "art-lighting-lines",
+    "art-lighting-shade",
     "art-memory-body",
     "art-memory-lines",
+    "art-memory-shade",
+    "art-microphone-body",
+    "art-microphone-lines",
+    "art-microphone-shade",
     "art-mouse-body",
     "art-mouse-lines",
+    "art-mouse-shade",
+    "art-strip-body",
+    "art-strip-lines",
+    "art-strip-shade",
     "bolt",
     "check",
     "dashboard",
     "desk",
     "device",
+    "disk",
     "display",
     "down",
     "fan",
@@ -78,21 +98,48 @@ pub fn icon(kind: DeviceKind) -> &'static str {
         DeviceKind::Display => "display.svg",
         DeviceKind::Memory => "memory.svg",
         DeviceKind::Graphics => "graphics.svg",
+        DeviceKind::Cooler => "fan.svg",
+        DeviceKind::Strip => "lighting.svg",
         DeviceKind::Other => "device.svg",
     }
 }
 
-/// Body and lines of the drawing, with its width divided by its height.
-pub fn drawing(kind: DeviceKind) -> Option<(&'static str, &'static str, f32)> {
+/// The layers of a drawing, from the lowest one. Each has one color.
+#[derive(Clone, Copy)]
+pub struct Drawing {
+    pub body: &'static str,
+    pub shade: &'static str,
+    /// Also has the lights.
+    pub lines: &'static str,
+    /// The width divided by the height.
+    pub ratio: f32,
+}
+
+macro_rules! drawing {
+    ($name:literal, $width:literal, $height:literal) => {
+        Drawing {
+            body: concat!("art-", $name, "-body.svg"),
+            shade: concat!("art-", $name, "-shade.svg"),
+            lines: concat!("art-", $name, "-lines.svg"),
+            ratio: $width / $height,
+        }
+    };
+}
+
+pub fn drawing(kind: DeviceKind) -> Option<Drawing> {
     Some(match kind {
-        DeviceKind::Mouse => ("art-mouse-body.svg", "art-mouse-lines.svg", 70. / 128.),
-        DeviceKind::Keyboard => ("art-keyboard-body.svg", "art-keyboard-lines.svg", 324. / 136.),
-        DeviceKind::Headset => ("art-headset-body.svg", "art-headset-lines.svg", 174. / 184.),
-        DeviceKind::Gamepad => ("art-gamepad-body.svg", "art-gamepad-lines.svg", 164. / 112.),
-        DeviceKind::Lighting => ("art-lighting-body.svg", "art-lighting-lines.svg", 1.),
-        DeviceKind::Memory => ("art-memory-body.svg", "art-memory-lines.svg", 160. / 100.),
-        DeviceKind::Graphics => ("art-graphics-body.svg", "art-graphics-lines.svg", 230. / 110.),
-        _ => return None,
+        DeviceKind::Mouse => drawing!("mouse", 70., 128.),
+        DeviceKind::Keyboard => drawing!("keyboard", 324., 136.),
+        DeviceKind::Headset => drawing!("headset", 174., 184.),
+        DeviceKind::Gamepad => drawing!("gamepad", 164., 112.),
+        DeviceKind::Microphone => drawing!("microphone", 104., 184.),
+        DeviceKind::Lighting => drawing!("lighting", 204., 204.),
+        DeviceKind::Display => drawing!("display", 224., 164.),
+        DeviceKind::Memory => drawing!("memory", 160., 100.),
+        DeviceKind::Graphics => drawing!("graphics", 230., 110.),
+        DeviceKind::Cooler => drawing!("cooler", 152., 152.),
+        DeviceKind::Strip => drawing!("strip", 244., 64.),
+        DeviceKind::Other => return None,
     })
 }
 
@@ -105,27 +152,21 @@ pub struct Led {
 }
 
 pub fn leds(kind: DeviceKind) -> Vec<Led> {
-    let Some((_, lines, _)) = drawing(kind) else { return Vec::new() };
-    match kind {
-        DeviceKind::Gamepad => {
-            let place = [60. / 164., 7. / 112., 44. / 164., 4. / 112.];
-            vec![Led { place, position: 0. }]
-        }
-        // Effects cross these from left to right.
-        DeviceKind::Keyboard | DeviceKind::Memory | DeviceKind::Graphics => {
-            let led =
-                |place: [f32; 4]| Led { place, position: f64::from(place[0] + place[2] / 2.) };
-            filled_boxes(lines).into_iter().map(led).collect()
-        }
-        // And follow the strips around the board.
-        DeviceKind::Lighting => {
-            let boxes = filled_boxes(lines);
-            let last = (boxes.len().max(2) - 1) as f64;
-            let led = |(i, place)| Led { place, position: i as f64 / last };
-            boxes.into_iter().enumerate().map(led).collect()
-        }
-        _ => Vec::new(),
-    }
+    let Some(drawing) = drawing(kind) else { return Vec::new() };
+    let boxes = filled_boxes(drawing.lines);
+    let last = (boxes.len().max(2) - 1) as f64;
+    let led = |(i, place): (usize, [f32; 4])| {
+        let position = match kind {
+            // Effects follow the strips around the board and the ring of a fan.
+            DeviceKind::Lighting | DeviceKind::Cooler => i as f64 / last,
+            // From the front to the back.
+            DeviceKind::Mouse => f64::from(place[1] + place[3] / 2.),
+            // And cross the others from left to right.
+            _ => f64::from(place[0] + place[2] / 2.),
+        };
+        Led { place, position }
+    };
+    boxes.into_iter().enumerate().map(led).collect()
 }
 
 /// The filled rectangles of a drawing, which are its keys or lights.
@@ -157,12 +198,13 @@ mod tests {
         use DeviceKind::*;
         for kind in [
             Mouse, Keyboard, Headset, Gamepad, Microphone, Lighting, Display, Memory, Graphics,
-            Other,
+            Cooler, Strip, Other,
         ] {
             assert!(Assets.load(icon(kind)).unwrap().is_some());
-            if let Some((body, lines, _)) = drawing(kind) {
-                assert!(Assets.load(body).unwrap().is_some());
-                assert!(Assets.load(lines).unwrap().is_some());
+            if let Some(d) = drawing(kind) {
+                for layer in [d.body, d.shade, d.lines] {
+                    assert!(Assets.load(layer).unwrap().is_some());
+                }
             }
         }
     }
@@ -179,14 +221,21 @@ mod tests {
             leds.len()
         };
         let counts = [
-            DeviceKind::Gamepad,
-            DeviceKind::Lighting,
-            DeviceKind::Keyboard,
-            DeviceKind::Memory,
-            DeviceKind::Graphics,
-        ]
-        .map(count);
-        assert_eq!(counts, [1, 30, 82, 16, 12]);
-        assert_eq!(count(DeviceKind::Mouse), 0);
+            (DeviceKind::Gamepad, 1),
+            (DeviceKind::Lighting, 30),
+            (DeviceKind::Keyboard, 82),
+            (DeviceKind::Memory, 16),
+            (DeviceKind::Graphics, 12),
+            (DeviceKind::Mouse, 3),
+            (DeviceKind::Headset, 2),
+            (DeviceKind::Microphone, 1),
+            (DeviceKind::Display, 10),
+            (DeviceKind::Cooler, 20),
+            (DeviceKind::Strip, 8),
+            (DeviceKind::Other, 0),
+        ];
+        for (kind, lights) in counts {
+            assert_eq!(count(kind), lights, "{kind:?}");
+        }
     }
 }

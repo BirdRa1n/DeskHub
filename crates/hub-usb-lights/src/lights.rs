@@ -191,6 +191,8 @@ fn group(controllers: &[Controller]) -> Vec<(Part, Vec<usize>)> {
 /// `device_type` of OpenRGB.
 fn kind(number: i32) -> DeviceKind {
     match number {
+        3 => DeviceKind::Cooler,
+        4 => DeviceKind::Strip,
         5 | 18 | 19 => DeviceKind::Keyboard,
         6 => DeviceKind::Mouse,
         8 | 9 => DeviceKind::Headset,

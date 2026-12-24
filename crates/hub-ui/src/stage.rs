@@ -11,8 +11,8 @@ use crate::device_page::{life_rows, percent_text};
 use crate::lighting_page::{effect_index, is_available};
 use crate::theme::Theme;
 use crate::widgets::{
-    Spot, button, choices, control, drawing_of, focus_ring, glide, group, icon, ink, inked, mark,
-    notices, option, percent, room, settings_row, small, touch,
+    Spot, button, choices, control, drawing_of, focus_ring, glide, group, icon, ink, inked,
+    level_color, level_now, mark, notices, option, room, settings_row, small, touch,
 };
 use crate::{
     Agent, Main, Page, Tab, assets, drag_area, heading, most_urgent, muted, window_buttons, wording,
@@ -24,6 +24,10 @@ const COLUMN: f32 = 320.;
 pub const EDGE: f32 = 44.;
 /// Between the parts on the right.
 pub const GAP: f32 = 11.;
+/// The width of the three buttons of the window.
+const WINDOW_BUTTONS: f32 = 138.;
+/// On a very wide screen everything stays together in the middle.
+const WIDEST: f32 = 1440.;
 const SMALLEST_TITLE: f32 = 36.;
 
 /// One screen of the design.
@@ -70,25 +74,28 @@ pub fn big(text: impl IntoElement) -> Div {
 }
 
 /// The level of a device and what it means.
-fn headline(device: &DeviceState, now: &Zoned) -> Div {
+fn headline(device: &DeviceState, now: &Zoned, theme: Theme) -> Div {
     let summary = if device.has_battery() {
         wording::summary(device, now)
     } else {
         format!("{}, {}", wording::kind(device.kind), wording::link(device.link))
     };
     div()
-        .children(device.level.map(|level| big(percent(level.percent))))
+        .children(
+            level_now(device)
+                .map(|level| big(level).text_color(level_color(device, theme.quiet_accent, theme))),
+        )
         .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(summary))
 }
 
 /// Below the title. It scrolls where the window is too low.
-fn scene_body(id: SharedString, content: impl IntoElement) -> impl IntoElement {
+fn scene_body(id: SharedString, side: f32, content: impl IntoElement) -> impl IntoElement {
     div()
         .id(id)
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
-        .px(px(EDGE))
+        .px(px(side))
         .pt(px(8.))
         .pb(px(16.))
         .child(content)
@@ -176,8 +183,17 @@ impl Main {
 
     /// Room for what is on the left of a scene.
     pub fn stage_room(&self) -> (f32, f32) {
-        let (width, height) = (f32::from(self.size.width), f32::from(self.size.height));
-        (width - COLUMN - EDGE * 3., (height - 316.).clamp(200., 460.))
+        let (width, height) = (self.stage_width(), f32::from(self.size.height));
+        (width - COLUMN - EDGE * 3., (height - 316.).clamp(200., 640.))
+    }
+
+    fn stage_width(&self) -> f32 {
+        f32::from(self.size.width).min(WIDEST)
+    }
+
+    /// Between the content and the edge of the window.
+    fn side(&self) -> f32 {
+        (f32::from(self.size.width) - self.stage_width()) / 2. + EDGE
     }
 
     pub fn stage(&self, window: &Window, theme: Theme, cx: &mut Context<Self>) -> Div {
@@ -211,6 +227,11 @@ impl Main {
                 say!("Desk", "Mesa", "Escritorio", "Schreibtisch"),
                 Page::Desk,
                 self.page == Page::Desk,
+            ),
+            (
+                say!("Computer", "Computador", "Computadora", "Computer"),
+                Page::Computer,
+                self.page == Page::Computer,
             ),
             (
                 say!("Fans", "Ventoinhas", "Ventiladores", "Lüfter"),
@@ -248,8 +269,8 @@ impl Main {
             .flex_none()
             .items_center()
             .h(px(52.))
-            .pl(px(EDGE))
-            .when(!crate::OWN_TITLE_BAR, |s| s.pr(px(EDGE)))
+            .pl(px(self.side()))
+            .when(!crate::OWN_TITLE_BAR, |s| s.pr(px(self.side())))
             .child(name)
             .child(
                 div()
@@ -257,12 +278,14 @@ impl Main {
                     .flex_none()
                     .gap(px(4.))
                     .occlude()
-                    .child(glide("top-chosen", chosen.to_string(), spot, 16., theme.accent))
+                    .child(glide("top-chosen", chosen.to_string(), spot, 16., theme.vivid()))
                     .children(pages),
             )
             .when(crate::OWN_TITLE_BAR, |s| {
-                // The buttons touch the top edge, as in every other window.
-                s.child(window_buttons(window, theme).h_full().items_start().ml(px(16.)))
+                // The buttons touch the top edge, as in every other window. In a wide one the pages
+                // end where the content ends.
+                let gap = (self.side() - WINDOW_BUTTONS).max(16.);
+                s.child(window_buttons(window, theme).h_full().items_start().ml(px(gap)))
             })
     }
 
@@ -289,6 +312,7 @@ impl Main {
                 let title = say!("Settings", "Configurações", "Ajustes", "Einstellungen").into();
                 return self.scene(Scene { title, beside: None, body, film: None }, window, theme);
             }
+            Page::Computer => return self.scene(self.computer_scene(theme), window, theme),
             Page::Fans => return self.scene(self.fan_scene(theme, cx), window, theme),
             Page::Desk => {
                 return match self.desk_scene(snapshot, theme, cx) {
@@ -358,7 +382,7 @@ impl Main {
                     div().flex().flex_none().justify_end().w(px(width)).child(e)
                 }));
         // By title, so that another device begins at its top.
-        let body = scene_body(title, self.arriving(body));
+        let body = scene_body(title, self.side(), self.arriving(body));
         let main = div().flex().flex_col().size_full().child(self.entering(heading)).child(body);
         div()
             .flex()
@@ -380,7 +404,7 @@ impl Main {
     }
 
     fn big_title(&self, title: SharedString, taken: f32, window: &Window, theme: Theme) -> Div {
-        let room = f32::from(self.size.width) - EDGE * 2. - taken;
+        let room = self.stage_width() - EDGE * 2. - taken;
         let run = TextRun {
             len: title.len(),
             font: gpui::font(self.font.clone()).bold(),
@@ -393,7 +417,7 @@ impl Main {
         let largest = (f32::from(self.size.height) * 0.13).clamp(56., 96.);
         // A little less, as the drawn text is rounded to whole pixels.
         let size = fit(f32::from(line.width) / 100., room - 4., largest);
-        div().flex().flex_none().items_center().gap(px(EDGE)).px(px(EDGE)).child(
+        div().flex().flex_none().items_center().gap(px(EDGE)).px(px(self.side())).child(
             heading(title)
                 .flex_1()
                 .min_w_0()
@@ -416,7 +440,7 @@ impl Main {
 
     /// How far a device goes while it comes or leaves.
     pub fn travel(&self) -> f32 {
-        f32::from(self.size.width) * 0.25
+        self.stage_width() * 0.25
     }
 
     /// The device before goes to the other side. Only its name, its picture and its level, as
@@ -433,7 +457,7 @@ impl Main {
             let lighting = lit.and_then(|lights| lights.lighting);
             self.lit_picture(device, lit.is_some(), lighting, theme)
         };
-        let body = halves(left, 0., div().child(headline(device, &Zoned::now())));
+        let body = halves(left, 0., div().child(headline(device, &Zoned::now(), theme)));
         Some(
             div()
                 .absolute()
@@ -444,7 +468,7 @@ impl Main {
                 .right(px(side * self.travel() * share))
                 .opacity(fades(share).0)
                 .child(self.big_title(title, taken, window, theme))
-                .child(scene_body("leaving".into(), body)),
+                .child(scene_body("leaving".into(), self.side(), body)),
         )
     }
 
@@ -464,19 +488,19 @@ impl Main {
     ) -> Div {
         let (width, height) = self.stage_room();
         if !lit {
-            return div().child(picture(device, width, height, Vec::new(), theme));
+            return spotlight(theme).child(picture(device, width, height, Vec::new(), theme));
         }
         let path = self.snapshot().and_then(|s| s.desk.path(&device.id, &s.devices));
         // An LED without light is dark, whatever the ground is.
-        let art = Theme { text_muted: theme.text, border: theme.map, ..theme };
+        let art = Theme { border: theme.map, ..theme };
         let leds = self.led_dots(device, lighting, path, art);
-        div().flex().flex_col().items_center().gap(px(14.)).child(picture(
-            device,
-            width,
-            height - 44.,
-            leds,
-            art,
-        ))
+        // The play button goes below the light, where there is one.
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(14.))
+            .child(spotlight(theme).w_full().child(picture(device, width, height - 44., leds, art)))
     }
 
     /// A row along the bottom. With `steps` it has a button at each end. `chosen` is for cells
@@ -490,6 +514,8 @@ impl Main {
     ) -> Div {
         let (back, forth) = steps.map(|[back, forth]| (back, forth)).unzip();
         let edge = if back.is_some() { 16. } else { EDGE };
+        // Few pictures stay in the middle.
+        let widest = cells.len() as f32 * 216.;
         div()
             .flex()
             .flex_none()
@@ -504,10 +530,12 @@ impl Main {
                     .relative()
                     .flex_1()
                     .min_w_0()
+                    .max_w(px(widest))
+                    .mx_auto()
                     .overflow_hidden()
                     .children(
                         chosen
-                            .map(|(key, spot)| glide("film-chosen", key, spot, 14., theme.accent)),
+                            .map(|(key, spot)| glide("film-chosen", key, spot, 14., theme.vivid())),
                     )
                     .child(
                         div()
@@ -529,7 +557,7 @@ impl Main {
         for device in &snapshot.devices {
             let selected = device.id == current;
             let chosen = Theme { device_body: theme.accent, text_muted: theme.on_accent, ..theme };
-            let level = device.level.map(|l| format!("{}%", l.percent));
+            let level = wording::level(device);
             let (id, alert) = (device.id.clone(), device.needs_attention());
             let label = match &level {
                 Some(level) => format!("{}, {level}", device.name),
@@ -625,7 +653,7 @@ impl Main {
         let notice = Self::battery_notice(device, cx);
         let notice = notice.filter(|_| device.has_battery() || lit.is_none());
         let column = div()
-            .child(headline(device, &now))
+            .child(headline(device, &now, theme))
             .child(notices("battery-notice", notice, theme).gap(GAP));
         let height = self.stage_room().1;
         let (left, column) = match (lit, device.level) {
@@ -722,12 +750,17 @@ pub fn grid(
     choices(div().grid().grid_cols(columns).gap(px(6.)), id, chosen, options, 10., theme)
 }
 
+/// The ground of a picture.
+fn spotlight(theme: Theme) -> Div {
+    div().rounded(px(22.)).bg(theme.spotlight())
+}
+
 /// A device as large as its room allows.
 fn picture(device: &DeviceState, width: f32, height: f32, leds: Vec<Div>, theme: Theme) -> Div {
-    if assets::drawing(device.kind).is_some() {
-        return drawing_of(device.kind, width, height, leds, theme);
-    }
     let frame = div().flex().items_center().justify_center().w(px(width)).h(px(height));
+    if assets::drawing(device.kind).is_some() {
+        return frame.child(drawing_of(device.kind, width * 0.9, height * 0.86, leds, theme));
+    }
     frame.child(icon(assets::icon(device.kind), height * 0.6, theme.text))
 }
 

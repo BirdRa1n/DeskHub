@@ -29,16 +29,26 @@ def read(path):
 # ---- Colors, from theme.rs
 
 
+# The heads of the pages: ground, ink, soft, fill, on-ink, body, map, on-map. Only the site has them.
+HEADS = {
+    ("Graphite", False): "FF8A78 2A0A05 55190F F87562 FF9F8F FFA798 2A0A05 FF8A78",
+    ("Graphite", True): "1B1516 FF9C8C FF9C8C 3A2523 1B1516 2C2020 2C2020 FF9C8C",
+    ("Cobalt", False): "2F4BE0 FFFFFF E3E8FF 4C65EA 1A2A8C 5870EE 141F6E C9D3FF",
+    ("Cobalt", True): "0F1738 AFBEFF AFBEFF 1D2857 0F1738 1A2450 1A2450 AFBEFF",
+    ("Plum", False): "FFB394 3A1230 5C2A48 F99C78 FFB394 FFC9B2 3A1230 FFB394",
+    ("Plum", True): "2A0F26 FFB394 FFB394 451D3C 2A0F26 3B1934 3B1934 FFB394",
+    ("Moss", False): "C5B2FF 22183F 453672 B29BF7 C5B2FF D8CAFF 22183F C5B2FF",
+    ("Moss", True): "1B1432 C5B2FF C5B2FF 32265A 1B1432 281E49 281E49 C5B2FF",
+}
+
+
 def colors():
     source = read("crates/hub-ui/src/theme.rs").split("#[cfg(test)]")[0]
-    stage, panel = source[source.index("fn stage("):].split("fn panel(")
+    panel = source[source.index("fn panel("):]
     names = "bg ink soft fill on-ink body map on-map".split()
     looks = {}
-    for palette, dark, values in re.findall(
-        r"Palette::(\w+), (true|false)\) => \{\s*\[([^\]]+)\]", stage
-    ):
-        values = re.findall(r"0x([0-9A-F]{6})", values)
-        looks[palette, dark == "true"] = {f"s-{n}": v for n, v in zip(names, values)}
+    for look, values in HEADS.items():
+        looks[look] = {f"s-{n}": v for n, v in zip(names, values.split())}
     for palette, dark, body in re.findall(
         r"Palette::(\w+), (true|false)\) => Self \{(.*?)\n            \}", panel, re.S
     ):

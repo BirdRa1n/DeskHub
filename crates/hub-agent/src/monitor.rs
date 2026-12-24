@@ -11,7 +11,7 @@ use anyhow::Result;
 use hub_core::{
     AlertRule, Borrowed, BorrowedState, Bus, DeviceKind, DeviceState, FanMode, FanReport, FanRule,
     HelperState, HidInfo, Lighting, Lights, Link, Part, Path, Place, Rgb, Sample, Settings,
-    Snapshot, Status, Update, say,
+    Snapshot, Status, Unit, Update, say,
 };
 use hub_drivers::{Driver, Found, catalog, driver_for, fallback, has_own_lights, light_driver_for};
 use hub_transport::{HidApiTransport, HidDevice, HidTransport};
@@ -252,6 +252,27 @@ impl Monitor {
     pub fn fans(&self) -> (HelperState, FanReport, Vec<FanRule>) {
         let (helper, report) = fans::look();
         (helper, report, self.shared.0.lock().unwrap().store.fans())
+    }
+
+    /// The helper adds the temperatures that only an administrator can read.
+    #[cfg(windows)]
+    pub fn computer(&self) -> Vec<Unit> {
+        let mut units = crate::computer::units();
+        let sensors = fans::look().1.sensors;
+        let sensor = |id| sensors.iter().find(|s| s.id == id);
+        if let Some((unit, cpu)) = units.first_mut().zip(sensor("cpu")) {
+            (unit.celsius, unit.limit) = (cpu.celsius, cpu.limit);
+        }
+        units.extend(sensor("board").map(|board| Unit {
+            celsius: board.celsius,
+            ..Unit::new(hub_core::UnitKind::Motherboard, hub_core::local_name(&board.name))
+        }));
+        units
+    }
+
+    #[cfg(not(windows))]
+    pub fn computer(&self) -> Vec<Unit> {
+        Vec::new()
     }
 
     pub fn set_fan(&self, id: String, mode: FanMode) -> Result<(), String> {

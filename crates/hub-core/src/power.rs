@@ -44,10 +44,89 @@ pub enum Palette {
     Cobalt,
     Plum,
     Moss,
+    Amber,
+    Forest,
+    Electric,
+    Sky,
+    Lavender,
+    Coral,
+    Sepia,
+    Dracula,
+    Nord,
+    Synthwave,
+    Coffee,
+    Sakura,
+    Ocean,
+    Mint,
+    Sunset,
+    Cherry,
+    Tokyo,
+    Solarized,
+    Neon,
+    /// Made from `Settings::accent`.
+    Custom,
 }
 
 impl Palette {
-    pub const ALL: [Self; 4] = [Self::Graphite, Self::Cobalt, Self::Plum, Self::Moss];
+    /// In the order in which they are shown.
+    pub const ALL: [Self; 24] = [
+        Self::Graphite,
+        Self::Sakura,
+        Self::Cobalt,
+        Self::Ocean,
+        Self::Plum,
+        Self::Moss,
+        Self::Amber,
+        Self::Sunset,
+        Self::Forest,
+        Self::Mint,
+        Self::Electric,
+        Self::Sky,
+        Self::Lavender,
+        Self::Coral,
+        Self::Cherry,
+        Self::Sepia,
+        Self::Solarized,
+        Self::Dracula,
+        Self::Tokyo,
+        Self::Nord,
+        Self::Synthwave,
+        Self::Neon,
+        Self::Coffee,
+        Self::Custom,
+    ];
+}
+
+/// Which form of a palette the window has.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Mode {
+    /// As the system is at the moment.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Mode {
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+}
+
+/// What is behind the content in Panel.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Ground {
+    /// The one of the palette.
+    #[default]
+    Palette,
+    Neutral,
+    Warm,
+    Cool,
+    Tinted,
+    Contrast,
+}
+
+impl Ground {
+    pub const ALL: [Self; 6] =
+        [Self::Palette, Self::Neutral, Self::Warm, Self::Cool, Self::Tinted, Self::Contrast];
 }
 
 /// How the window is laid out.
@@ -74,6 +153,10 @@ pub struct Settings {
     /// Also install them, while the window is closed. Only after the user chose it.
     pub update_install: bool,
     pub palette: Palette,
+    pub mode: Mode,
+    pub ground: Ground,
+    /// `0xRRGGBB`, only for `Palette::Custom`.
+    pub accent: u32,
     pub design: Design,
     /// A click on the tray icon opens a small panel.
     pub tray_panel: bool,
@@ -103,6 +186,9 @@ impl Default for Settings {
             update_search: true,
             update_install: false,
             palette: Palette::default(),
+            mode: Mode::default(),
+            ground: Ground::default(),
+            accent: 0x7A4DFF,
             design: Design::default(),
             tray_panel: false,
             welcomed: true,

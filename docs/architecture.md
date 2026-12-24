@@ -118,6 +118,7 @@ One thread in the agent (`monitor.rs`) finds devices, reads them and sleeps in b
 - A product without a level, a driver that recognizes it or lights is not listed with the devices. It goes to the unknown devices on the settings page, which covers empty receivers and devices held by another program.
 - "No reading" appears only after 3 misses. The last level is kept with its time, also across restarts.
 - Clients ask for the snapshot after the revision they have, and the agent answers when it changes. Nobody polls.
+- The numbers of the page Computer and of the fans are not in the snapshot. The agent reads them when the window asks, and the window asks only while such a page is open. `hub-agent/src/computer_windows.rs` reads them without administrator rights.
 
 ### The window process
 
@@ -143,7 +144,7 @@ The app speaks English, Brazilian Portuguese, Spanish and German.
 The agent writes to `%LOCALAPPDATA%\deskhub` (`~/.local/state` on Linux, `Application Support` on macOS), or to `HUB_DATA_DIR` when set. A `batteryhub` folder from before the name changed is moved at the first start.
 
 - `devices.json`: last level, alert rule, chosen lights and what was learned about the battery of each device.
-- `settings.json`: which notifications are shown, whether updates are searched and installed, the design and the colors of the window, the language if the user chose one, whether a click on the tray icon opens the small panel, and whether the guide of the first start was seen. An empty folder means a new user, and only then the file is written at once. The start with Windows is only in the registry.
+- `settings.json`: which notifications are shown, whether updates are searched and installed, the design, the theme, the background and light or dark of the window, the language if the user chose one, whether a click on the tray icon opens the small panel, and whether the guide of the first start was seen. An empty folder means a new user, and only then the file is written at once. The start with Windows is only in the registry.
 - `desk.json`: places of the devices, the effect for all of them and the profiles.
 - `fans.json`: the fans that the user controls, with their speed or curve. All others are left to the computer.
 - `update.json`: the last version that was announced and the last one that was tried. `update.log` is from the installer, and `updates/` has the download until the next search.
