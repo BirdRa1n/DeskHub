@@ -46,4 +46,4 @@ The helper runs the curves itself, every 2 seconds, so they do not depend on the
 
 The tests use a simulated chip with banks, locks and faults, and cover every row of the table but the restart by Windows itself. The part for NVIDIA cards has no simulated driver.
 
-**Tested on hardware:** the temperature and speeds of an RTX 5070 were read, and agree with `nvidia-smi`. The chip of a motherboard, the temperature of a processor and every change of a speed: not tested yet.
+**Tested on hardware:** read only, on an ASRock B550M Legendary (NCT6796D-R, `D42A`) with a Ryzen 5 5600X and an RTX 5070. Three of the seven connectors have a fan, at about 2600, 1730 and 1800 rpm, steady over 20 seconds. The processor showed 66 to 67 °C and the board 39 °C, not compared with another program yet. The card agrees with `nvidia-smi`, which asks the same driver. No speed was changed yet.
