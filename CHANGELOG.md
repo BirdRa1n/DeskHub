@@ -2,6 +2,42 @@
 
 The section of a version is shown in the app and on the page of its release, so it is for users: plain text with `-` lists. The first line of a section is exactly `## <version>`.
 
+## 0.2.0
+
+Second public beta, for Windows 10 and 11. Things can still change or go wrong. Please report what you find at https://github.com/BirdRa1n/DeskHub/issues
+
+What is new
+
+- 24 themes instead of four palettes, and one of them is made from your own color. Choose light, dark or as the system, and one of six backgrounds, one with high contrast.
+- A new page, Computer, with the load, memory, NVIDIA graphics cards and disks, and their temperatures. It only reads. The temperatures of the processor and the motherboard need the helper.
+- A calmer dashboard, with the numbers that matter most and a card for each device. The drawings show the lights of the device.
+- New drawings for coolers, light strips, microphones and displays.
+- Devices now say whether they are on the USB cable or wireless. A device on USB opens with its lights.
+- The guide of the first start also asks for the language.
+
+What is fixed
+
+- A keyboard put back on its cable no longer looks wireless for minutes.
+- The DAREU EM901X no longer shows a false 100% just after its cable is connected, or that it charges after the cable is gone.
+
+Good to know
+
+- This beta is only for Windows. There is not enough known yet about how DeskHub works on Linux and macOS.
+- The installer has no Windows code signature yet, so SmartScreen can warn about it.
+- Close OpenRGB, SignalRGB or the program of the maker before you control the same lights here.
+- The page Computer was tried on one computer, with an NVIDIA RTX 4060. Graphics cards of other makers are not shown there yet.
+- Many devices were never tried on real hardware. The list of devices says which ones were: https://birdra1n.github.io/DeskHub/devices.html
+
+Thank you
+
+- @EduPDX, for everything new in this version: the themes, the page Computer, the new dashboard and drawings, the state of cable and wireless, and the tests with an Attack Shark K86 and a DAREU EM901X.
+- @BirdRa1n, who created DeskHub and maintains it.
+- krisgfx9, for Wireless-Device-Battery-Monitor. Most battery drivers come from it.
+- Adam Honse (CalcProgrammer1) and the contributors of OpenRGB, for the light controllers.
+- dniminenn, for sharkfin and what it knows about Rongyuan keyboards.
+- The contributors of LibreHardwareMonitor, for the sensors and fans.
+- namazso, for PawnIO and its modules.
+
 ## 0.1.0
 
 First public beta, for Windows 10 and 11. Things can still change or go wrong. Please report what you find at https://github.com/BirdRa1n/DeskHub/issues
