@@ -2616,7 +2616,7 @@ dependencies = [
 
 [[package]]
 name = "hub-agent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "hub-core",
@@ -2635,7 +2635,7 @@ dependencies = [
 
 [[package]]
 name = "hub-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "hub-core",
@@ -2646,14 +2646,14 @@ dependencies = [
 
 [[package]]
 name = "hub-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "hub-drivers"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "hub-core",
@@ -2664,7 +2664,7 @@ dependencies = [
 
 [[package]]
 name = "hub-fans"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "hub-core",
@@ -2674,7 +2674,7 @@ dependencies = [
 
 [[package]]
 name = "hub-helper"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "hub-core",
@@ -2688,7 +2688,7 @@ dependencies = [
 
 [[package]]
 name = "hub-ipc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "hub-core",
@@ -2700,7 +2700,7 @@ dependencies = [
 
 [[package]]
 name = "hub-openrgb"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "cc",
@@ -2711,7 +2711,7 @@ dependencies = [
 
 [[package]]
 name = "hub-transport"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "hidapi",
@@ -2721,7 +2721,7 @@ dependencies = [
 
 [[package]]
 name = "hub-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "gpui",
@@ -2737,7 +2737,7 @@ dependencies = [
 
 [[package]]
 name = "hub-update"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -2752,7 +2752,7 @@ dependencies = [
 
 [[package]]
 name = "hub-usb-lights"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "cc",
@@ -2766,7 +2766,7 @@ dependencies = [
 
 [[package]]
 name = "hub-wdbm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cc",
 ]
