@@ -9,7 +9,7 @@ A peripheral hub written in Rust: battery levels, RGB and fans. The resident pro
 
 **Status:** phase 3, fans. There is no usable release yet. The window shows the battery and controls the lights of the devices listed in [`docs/protocols`](docs/protocols/README.md). It reads temperatures and fans on Windows; which fans it can control is in [`fans.md`](docs/protocols/fans.md). See the [architecture and roadmap](docs/architecture.md).
 
-**Documentation:** the folder [`docs`](docs) is a site for users and contributors, with a list of devices to search. Open `docs/index.html` in a browser after you cloned the repository.
+**Documentation:** [birdra1n.github.io/DeskHub](https://birdra1n.github.io/DeskHub/) is for users and contributors, with a [list of devices](https://birdra1n.github.io/DeskHub/devices.html) to search. Its source is the folder [`docs`](docs), which also opens without a network.
 
 ## Build
 
