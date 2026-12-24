@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{BatteryReading, Desk, Lights, Outcome, Power, Settings};
+use crate::{BatteryReading, Desk, HelperState, Lights, Outcome, Power, Settings};
 
 /// When a device that is running out should say so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +33,8 @@ pub enum DeviceKind {
     Microphone,
     Lighting,
     Display,
+    Memory,
+    Graphics,
     Other,
 }
 
@@ -41,6 +43,8 @@ pub enum Link {
     Receiver,
     Usb,
     Bluetooth,
+    /// A part of the computer.
+    Inside,
     Unknown,
 }
 
@@ -165,6 +169,7 @@ pub struct Snapshot {
     pub error: Option<String>,
     pub desk: Desk,
     pub settings: Settings,
+    pub helper: HelperState,
 }
 
 #[cfg(test)]

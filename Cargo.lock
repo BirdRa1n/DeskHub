@@ -2608,6 +2608,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hub-helper"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hub-core",
+ "hub-ipc",
+ "hub-openrgb",
+ "widestring",
+ "windows-sys 0.61.2",
+ "winresource",
+]
+
+[[package]]
 name = "hub-ipc"
 version = "0.1.0"
 dependencies = [
@@ -2617,6 +2630,17 @@ dependencies = [
  "serde",
  "serde_json",
  "widestring",
+]
+
+[[package]]
+name = "hub-openrgb"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cc",
+ "hub-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

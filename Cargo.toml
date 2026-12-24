@@ -15,6 +15,7 @@ hub-transport = { path = "crates/hub-transport" }
 hub-drivers = { path = "crates/hub-drivers" }
 hub-ipc = { path = "crates/hub-ipc" }
 hub-wdbm = { path = "crates/hub-wdbm" }
+hub-openrgb = { path = "crates/hub-openrgb" }
 
 anyhow = "1"
 gpui = "=0.3.0"
@@ -28,7 +29,7 @@ tray-icon = "0.29"
 widestring = "1"
 windows = "0.62"
 winresource = "0.1"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Services", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 lto = "thin"

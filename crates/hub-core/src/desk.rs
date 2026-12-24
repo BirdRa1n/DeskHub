@@ -71,6 +71,8 @@ impl Desk {
             DeviceKind::Headset => (174, 184),
             DeviceKind::Gamepad => (164, 112),
             DeviceKind::Lighting => (204, 204),
+            DeviceKind::Memory => (160, 100),
+            DeviceKind::Graphics => (230, 110),
             _ => (80, 80),
         }
     }
@@ -100,6 +102,8 @@ impl Desk {
                     DeviceKind::Headset => (790, 20),
                     DeviceKind::Gamepad => (70, 290),
                     DeviceKind::Lighting => (40, 20),
+                    DeviceKind::Memory => (290, 30),
+                    DeviceKind::Graphics => (490, 30),
                     _ => (400, 60),
                 };
                 // Several of a kind do not hide each other.

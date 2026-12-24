@@ -1,7 +1,7 @@
 //! Choices for the whole program, and the devices it cannot do anything with.
 
 use gpui::{Context, Div, FontWeight, div, prelude::*, px};
-use hub_core::{DeviceState, Settings, Snapshot, branding::APP_NAME};
+use hub_core::{DeviceState, HelperState, Settings, Snapshot, branding::APP_NAME};
 use hub_ipc::{Request, Response};
 
 use crate::theme::Theme;
@@ -14,6 +14,9 @@ pub struct SettingsEditor {
     startup: Option<bool>,
     /// One change at a time, so an older one never lands last.
     saving: bool,
+    /// Windows asks, or the helper is being installed or removed.
+    helper: bool,
+    helper_failed: bool,
 }
 
 impl Main {
@@ -61,6 +64,54 @@ impl Main {
         change(&mut snapshot.settings);
         let request = Request::SetSettings(snapshot.settings);
         self.save(request, cx);
+    }
+
+    /// Windows asks the user first, so this can take long.
+    fn change_helper(&mut self, install: bool, cx: &mut Context<Self>) {
+        if self.settings.helper {
+            return;
+        }
+        (self.settings.helper, self.settings.helper_failed) = (true, false);
+        cx.notify();
+        let done = cx.background_executor().spawn(async move {
+            let path = std::env::current_exe()?.with_file_name("hub-helper.exe");
+            let option = if install { "--install" } else { "--uninstall" };
+            std::process::Command::new(path).arg(option).status()
+        });
+        cx.spawn(async move |this, cx| {
+            let done = done.await;
+            let _ = this.update(cx, |this, cx| {
+                this.settings.helper = false;
+                // 2 when the user said no.
+                let code = done.as_ref().ok().and_then(|status| status.code());
+                this.settings.helper_failed = !matches!(code, Some(0 | 2));
+                if this.settings.helper_failed {
+                    eprintln!("the helper did not change: {done:?}");
+                }
+                Self::refresh(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn helper_row(&self, snapshot: &Snapshot, theme: Theme, cx: &mut Context<Self>) -> Option<Div> {
+        const LABEL: &str = "Memory and graphics card lights";
+        let hint = match (self.settings.helper, self.settings.helper_failed) {
+            (true, _) => "Waiting for Windows.".into(),
+            (_, true) => "That did not work. Try again.".into(),
+            _ => wording::helper(snapshot)?,
+        };
+        let row = settings_row(LABEL, Some(hint.into()), theme);
+        let repair = matches!(snapshot.helper, HelperState::Outdated | HelperState::Failed(_));
+        let row = row.when(repair, |row| {
+            let button = quiet_button("helper-repair", "Install again", theme);
+            row.child(button.on_click(cx.listener(|this, _, _, cx| this.change_helper(true, cx))))
+        });
+        let on = snapshot.helper != HelperState::Off;
+        let switch = switch("helper", LABEL, on, theme)
+            .on_click(cx.listener(move |this, _, _, cx| this.change_helper(!on, cx)));
+        Some(row.child(switch))
     }
 
     pub fn settings_page(&self, snapshot: &Snapshot, theme: Theme, cx: &mut Context<Self>) -> Div {
@@ -134,6 +185,7 @@ impl Main {
             .flex_col()
             .child(heading("Settings"))
             .children(startup.map(|row| section("General").child(row)))
+            .children(self.helper_row(snapshot, theme, cx).map(|row| section("Lights").child(row)))
             .child(section("Notifications").child(notifications))
             .child(
                 section("Unknown devices")

@@ -2,8 +2,8 @@
 
 use gpui::SharedString;
 use hub_core::{
-    DeviceKind, DeviceState, Direction, Effect, LightStatus, Lighting, Lights, Link, Profile,
-    Snapshot, Status, duration,
+    DeviceKind, DeviceState, Direction, Effect, HelperState, LightStatus, Lighting, Lights, Link,
+    Profile, Snapshot, Status, duration,
 };
 use jiff::{Timestamp, Zoned};
 
@@ -110,6 +110,7 @@ pub fn title(device: &DeviceState) -> &'static str {
         Status::NoReading => "No reading",
         Status::InUseElsewhere => "In use by another app",
         Status::Unsupported => "Battery not supported yet",
+        Status::PluggedIn if device.link == Link::Inside => "Inside the computer",
         Status::PluggedIn => "Plugged in",
     }
 }
@@ -153,9 +154,7 @@ pub fn effect(effect: Effect) -> &'static str {
 pub fn lighting_cost(lights: &Lights, lighting: Option<Lighting>) -> &'static str {
     match lighting {
         None => "Choose one to control the lights. Until then they stay as they are.",
-        Some(_) if lights.onboard => {
-            "The device runs it alone and keeps it after a restart. The preview is approximate."
-        }
+        Some(_) if lights.onboard => "The device runs it alone. The preview is approximate.",
         Some(l) if l.effect.is_animated() => "Animated. Up to 20 updates per second are sent.",
         Some(_) => "Still. Sent once, then nothing runs.",
     }
@@ -230,6 +229,7 @@ pub fn link(link: Link) -> &'static str {
         Link::Receiver => "wireless receiver",
         Link::Usb => "USB",
         Link::Bluetooth => "Bluetooth",
+        Link::Inside => "inside the computer",
         Link::Unknown => "connected",
     }
 }
@@ -243,8 +243,38 @@ pub fn kind(kind: DeviceKind) -> &'static str {
         DeviceKind::Microphone => "Microphone",
         DeviceKind::Lighting => "Lighting",
         DeviceKind::Display => "Display",
+        DeviceKind::Memory => "Memory",
+        DeviceKind::Graphics => "Graphics card",
         DeviceKind::Other => "Device",
     }
+}
+
+/// What the lights inside the computer need or do. `None` where there is no helper.
+pub fn helper(snapshot: &Snapshot) -> Option<String> {
+    let found: Vec<_> =
+        snapshot.devices.iter().filter(|d| d.link == Link::Inside).map(|d| &*d.name).collect();
+    Some(match &snapshot.helper {
+        HelperState::Unavailable => return None,
+        HelperState::Off => "Needs a small service, which runs only while it is used. Windows \
+                             asks for your permission once."
+            .into(),
+        HelperState::Looking => "Looking for lights.".into(),
+        HelperState::On { pawnio } => {
+            let mut text = match found.is_empty() {
+                true => "No lights that can be used here were found.".into(),
+                false => format!("Found: {}.", found.join(", ")),
+            };
+            if !pawnio {
+                text += " Memory needs the PawnIO driver too, from pawnio.eu.";
+            }
+            text
+        }
+        HelperState::InUse(program) => {
+            format!("{program} is open and controls these lights. Close it to use them here.")
+        }
+        HelperState::Outdated => "The service is of another version and must be updated.".into(),
+        HelperState::Failed(_) => "The service does not answer.".into(),
+    })
 }
 
 /// "at 12:20" today, "Dec 22, 23:05" before.

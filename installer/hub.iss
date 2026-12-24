@@ -43,6 +43,9 @@ pt.RemoveData=Apagar também suas configurações, perfis e histórico de bateri
 en.StillRunning=%1 could not be closed. Quit it from its tray icon and try again.
 pt.StillRunning=Não foi possível fechar o %1. Saia dele pelo ícone da bandeja e tente de novo.
 
+en.HelperStays=The service for memory and graphics card lights is still installed. To remove it, install {#AppName} again and turn it off in the settings.
+pt.HelperStays=O serviço das luzes de memórias e placas de vídeo continua instalado. Para removê-lo, instale o {#AppName} de novo e desligue-o nas configurações.
+
 [Tasks]
 ; Asked once. Later the user decides in the tray menu, and an update does not change that.
 Name: "autostart"; Description: "{cm:Autostart}"; Check: not IsUpdate
@@ -51,8 +54,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 [Files]
 Source: "{#Source}\{#Agent}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\hub-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
+; Only installs its service when the user turns it on in the settings.
+Source: "{#Source}\hub-helper.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\hub-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\crates\hub-openrgb\licenses\LGPL-2.1.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\NOTICE"; DestDir: "{app}"; DestName: "NOTICE.txt"; Flags: ignoreversion
 Source: "{#Notices}"; DestDir: "{app}"; DestName: "THIRD-PARTY.txt"; Flags: ignoreversion
 
@@ -163,10 +169,23 @@ begin
     SuppressibleMsgBox(FmtMessage(CustomMessage('StillRunning'), ['{#AppName}']), mbError, MB_OK, IDOK);
 end;
 
+{ The service runs with all rights, so it never stays behind silently. Windows asks the user. }
+procedure RemoveHelper;
+var
+  Code: Integer;
+begin
+  if RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\{#DataName}-helper')
+    and not (Exec(ExpandConstant('{app}\hub-helper.exe'), '--uninstall', '', SW_HIDE, ewWaitUntilTerminated, Code)
+      and (Code = 0)) then
+    SuppressibleMsgBox(CustomMessage('HelperStays'), mbInformation, MB_OK, IDOK);
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   Command: String;
 begin
+  if Step = usUninstall then
+    RemoveHelper;
   if Step <> usPostUninstall then
     Exit;
   { The tray menu can also have written it. }

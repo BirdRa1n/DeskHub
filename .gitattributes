@@ -2,3 +2,4 @@
 * text=auto
 # Copied sources stay exactly as they are.
 crates/hub-wdbm/vendor/** -text linguist-vendored
+crates/hub-openrgb/vendor/** -text linguist-vendored

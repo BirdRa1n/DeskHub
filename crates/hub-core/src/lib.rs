@@ -6,6 +6,7 @@ mod desk;
 mod device;
 mod hid;
 mod lighting;
+mod part;
 mod power;
 
 pub use battery::{BatteryReading, Outcome};
@@ -17,4 +18,5 @@ pub use hid::{Bus, HidInfo, ReportSizes};
 pub use lighting::{
     Direction, Effect, LightStatus, Lighting, Lights, Rgb, Supported, Zone, frame, nearest,
 };
+pub use part::{HelperState, Part};
 pub use power::{Charge, Power, Settings, duration};

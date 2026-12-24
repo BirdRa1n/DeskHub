@@ -10,6 +10,7 @@ mod shell;
 
 #[cfg(windows)]
 mod autostart;
+mod inside;
 mod learn;
 mod lights;
 mod monitor;
@@ -50,6 +51,8 @@ fn main() -> Result<()> {
     let monitor = Arc::new(Monitor::start()?);
     let watcher = monitor.clone();
     shell::watch_lock(move |locked| watcher.set_locked(locked));
+    let watcher = monitor.clone();
+    shell::watch_sleep(move || watcher.resumed());
     thread::spawn(move || {
         for stream in hub_ipc::incoming(&listener) {
             let (handle, monitor) = (handle.clone(), monitor.clone());

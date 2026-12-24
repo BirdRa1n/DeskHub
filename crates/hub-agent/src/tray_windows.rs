@@ -23,9 +23,10 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, DispatchMessageW, EnumWindows, GetMessageW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, MSG, PM_NOREMOVE, PeekMessageW,
-    PostThreadMessageW, SW_RESTORE, SetForegroundWindow, ShowWindow, TranslateMessage, WM_APP,
-    WM_QUIT, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, MSG, PBT_APMRESUMEAUTOMATIC, PM_NOREMOVE,
+    PeekMessageW, PostThreadMessageW, SW_RESTORE, SetForegroundWindow, ShowWindow,
+    TranslateMessage, WM_APP, WM_POWERBROADCAST, WM_QUIT, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK,
+    WTS_SESSION_UNLOCK,
 };
 
 use crate::autostart;
@@ -144,6 +145,13 @@ pub fn watch_lock(notify: impl Fn(bool) + Send + Sync + 'static) {
     let _ = ON_LOCK.set(Box::new(notify));
 }
 
+static ON_RESUME: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// Tells when the computer is back from sleep.
+pub fn watch_sleep(notify: impl Fn() + Send + Sync + 'static) {
+    let _ = ON_RESUME.set(Box::new(notify));
+}
+
 /// Truncates to the buffer, keeping its final zero.
 fn copy_text(buffer: &mut [u16], text: &str) {
     let mut used = 0;
@@ -169,6 +177,12 @@ unsafe extern "system" fn on_tray_message(
     const TRAY_ICON_MESSAGE: u32 = 6002; // tray-icon's callback message
     if message == TRAY_ICON_MESSAGE && lparam as u32 == NIN_BALLOONUSERCLICK {
         open_ui();
+    }
+    if message == WM_POWERBROADCAST
+        && wparam as u32 == PBT_APMRESUMEAUTOMATIC
+        && let Some(notify) = ON_RESUME.get()
+    {
+        notify();
     }
     if message == WM_WTSSESSION_CHANGE
         && let Some(notify) = ON_LOCK.get()

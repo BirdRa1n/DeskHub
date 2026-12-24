@@ -14,12 +14,16 @@ macro_rules! assets {
 assets!(
     "art-gamepad-body",
     "art-gamepad-lines",
+    "art-graphics-body",
+    "art-graphics-lines",
     "art-headset-body",
     "art-headset-lines",
     "art-keyboard-body",
     "art-keyboard-lines",
     "art-lighting-body",
     "art-lighting-lines",
+    "art-memory-body",
+    "art-memory-lines",
     "art-mouse-body",
     "art-mouse-lines",
     "dashboard",
@@ -27,9 +31,11 @@ assets!(
     "device",
     "display",
     "gamepad",
+    "graphics",
     "headset",
     "keyboard",
     "lighting",
+    "memory",
     "microphone",
     "moon",
     "mouse",
@@ -62,6 +68,8 @@ pub fn icon(kind: DeviceKind) -> &'static str {
         DeviceKind::Microphone => "microphone.svg",
         DeviceKind::Lighting => "lighting.svg",
         DeviceKind::Display => "display.svg",
+        DeviceKind::Memory => "memory.svg",
+        DeviceKind::Graphics => "graphics.svg",
         DeviceKind::Other => "device.svg",
     }
 }
@@ -74,6 +82,8 @@ pub fn drawing(kind: DeviceKind) -> Option<(&'static str, &'static str, f32)> {
         DeviceKind::Headset => ("art-headset-body.svg", "art-headset-lines.svg", 174. / 184.),
         DeviceKind::Gamepad => ("art-gamepad-body.svg", "art-gamepad-lines.svg", 164. / 112.),
         DeviceKind::Lighting => ("art-lighting-body.svg", "art-lighting-lines.svg", 1.),
+        DeviceKind::Memory => ("art-memory-body.svg", "art-memory-lines.svg", 160. / 100.),
+        DeviceKind::Graphics => ("art-graphics-body.svg", "art-graphics-lines.svg", 230. / 110.),
         _ => return None,
     })
 }
@@ -93,8 +103,8 @@ pub fn leds(kind: DeviceKind) -> Vec<Led> {
             let place = [60. / 164., 7. / 112., 44. / 164., 4. / 112.];
             vec![Led { place, position: 0. }]
         }
-        // Effects cross the keyboard from left to right.
-        DeviceKind::Keyboard => {
+        // Effects cross these from left to right.
+        DeviceKind::Keyboard | DeviceKind::Memory | DeviceKind::Graphics => {
             let led =
                 |place: [f32; 4]| Led { place, position: f64::from(place[0] + place[2] / 2.) };
             filled_boxes(lines).into_iter().map(led).collect()
@@ -137,7 +147,10 @@ mod tests {
     #[test]
     fn every_referenced_asset_exists() {
         use DeviceKind::*;
-        for kind in [Mouse, Keyboard, Headset, Gamepad, Microphone, Lighting, Display, Other] {
+        for kind in [
+            Mouse, Keyboard, Headset, Gamepad, Microphone, Lighting, Display, Memory, Graphics,
+            Other,
+        ] {
             assert!(Assets.load(icon(kind)).unwrap().is_some());
             if let Some((body, lines, _)) = drawing(kind) {
                 assert!(Assets.load(body).unwrap().is_some());
@@ -157,8 +170,15 @@ mod tests {
             }
             leds.len()
         };
-        let counts = [DeviceKind::Gamepad, DeviceKind::Lighting, DeviceKind::Keyboard].map(count);
-        assert_eq!(counts, [1, 30, 82]);
+        let counts = [
+            DeviceKind::Gamepad,
+            DeviceKind::Lighting,
+            DeviceKind::Keyboard,
+            DeviceKind::Memory,
+            DeviceKind::Graphics,
+        ]
+        .map(count);
+        assert_eq!(counts, [1, 30, 82, 16, 12]);
         assert_eq!(count(DeviceKind::Mouse), 0);
     }
 }

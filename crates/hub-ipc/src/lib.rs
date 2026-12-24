@@ -3,13 +3,15 @@
 
 use std::io::{self, Read, Write};
 
+pub mod helper;
+
 use anyhow::{Context, Result, bail};
 use hub_core::{AlertRule, Lighting, Place, Sample, Settings, Snapshot, branding::APP_ID};
 pub use interprocess::local_socket::{Listener, Stream};
 use interprocess::local_socket::{ListenerOptions, Name, prelude::*};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 const MAX_FRAME: u32 = 1 << 20;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,6 +84,18 @@ pub enum Response {
     Error(String),
 }
 
+/// The other side is of another version of the app.
+#[derive(Debug)]
+pub struct WrongVersion(pub u32);
+
+impl std::fmt::Display for WrongVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "protocol version {} is not supported (expected {VERSION})", self.0)
+    }
+}
+
+impl std::error::Error for WrongVersion {}
+
 #[derive(Serialize, Deserialize)]
 struct Envelope<T> {
     version: u32,
@@ -110,7 +124,7 @@ pub fn receive<T: DeserializeOwned>(reader: &mut impl Read) -> Result<T> {
     reader.read_exact(&mut bytes)?;
     let envelope: Envelope<serde_json::Value> = serde_json::from_slice(&bytes)?;
     if envelope.version != VERSION {
-        bail!("protocol version {} is not supported (expected {VERSION})", envelope.version);
+        return Err(WrongVersion(envelope.version).into());
     }
     Ok(serde_json::from_value(envelope.body)?)
 }

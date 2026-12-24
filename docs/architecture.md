@@ -50,9 +50,9 @@ hub-ui (GPUI, only while open) ────┐
 hub-cli ───────────────────────────┤ versioned local IPC
                                    ▼
 hub-agent (always on, no admin): tray, HID/BT, battery, RGB engine, profiles
-                                   │ restricted IPC (phase 3)
+                                   │ two requests: list and apply
                                    ▼
-hub-helper (optional privileged service): SMBus, Super I/O, fans
+hub-helper (optional privileged service): memory and graphics card lights; later fans
 ```
 
 This split is what keeps usage low: closing the window ends the whole graphical process. PawnIO requires administrator rights, so only the optional helper is privileged.
@@ -74,10 +74,11 @@ crates/
   hub-drivers/    battery and RGB, one module per protocol family
   hub-ipc/        messages and protocol version
   hub-wdbm/       borrowed C++ battery drivers, Windows only
+  hub-openrgb/    borrowed C++ controllers of memory and graphics cards, Windows only
   hub-agent/      resident process and tray
   hub-ui/         GPUI
   hub-cli/        diagnostics
-  hub-helper/     phase 3
+  hub-helper/     privileged service, optional
 devices/          TOML tables: VID/PID to family, name, quirks (phase 1)
 docs/protocols/   one file per protocol, with origin and commit
 ```
@@ -146,6 +147,7 @@ Low battery alerts use the tray icon, so they need no registration in the system
 - Uninstalling asks whether to delete the stored data, and keeps it by default.
 - The executables carry the C runtime, because Windows does not come with `VCRUNTIME140.dll`.
 - The licenses of the libraries are installed as `THIRD-PARTY.txt`.
+- The uninstaller also removes the helper, for which Windows asks for an administrator.
 - `AppId` in `installer/hub.iss` identifies the app across versions and must never change. A new product name also needs the old `Run` value and data folder to be moved.
 
 ### One device, several connections
@@ -175,6 +177,18 @@ On Windows, `hub-wdbm` runs the C++ drivers of the battery reference for them, u
 - A device that lacks the effect gets a similar one: breathing for a moving effect, otherwise one color. The window says so.
 - Devices that the agent sends frames to share one clock, and each LED sees the effect at its place on the desk. Devices that run effects themselves only get the effect, its color and its direction if they take one. They do not see their place and do not move in step.
 - A profile keeps the effect for all devices and the choice of each one, but not the places. Devices that it does not know keep their lights.
+
+### Lights inside the computer
+
+Memory modules and graphics cards are behind buses that Windows only opens to administrators. The app stays without those rights:
+
+- `hub-helper` is a service that the user turns on in the settings. Windows asks once. It copies itself to `Program Files`, because a service with all rights must not run from a folder that other programs can write to.
+- It starts on demand, looks for hardware at the first request and ends after 5 minutes without one. The lights stay as they are.
+- It takes two requests (`hub-ipc/src/helper.rs`): list the parts, and apply an effect to one of them. Whoever is signed in at this computer can send them, so they carry no address and no bytes. Nobody can over the network.
+- `hub-openrgb` blocks every write to the addresses where memory modules keep their identification, whatever a controller asks for. See [openrgb.md](protocols/openrgb.md).
+- The agent talks to it on its own thread (`inside.rs`), so the seconds that a search takes do not stop the other lights.
+- Equal modules are one device, "RGB memory". Lights that the hardware forgets without power are sent again at each start and after sleep.
+- Nothing is searched for while OpenRGB or SignalRGB runs. The agent looks again every minute.
 
 ### Hardware safety
 

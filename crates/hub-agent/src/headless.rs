@@ -53,6 +53,9 @@ pub fn notify(title: &str, text: &str) {
 /// Not watched yet: effects keep moving while the screen is locked.
 pub fn watch_lock(_: impl Fn(bool) + Send + Sync + 'static) {}
 
+/// Not watched yet either.
+pub fn watch_sleep(_: impl Fn() + Send + Sync + 'static) {}
+
 pub fn run() -> Result<()> {
     let (done, wake) = &**signal();
     drop(wake.wait_while(done.lock().unwrap(), |done| !*done).unwrap());

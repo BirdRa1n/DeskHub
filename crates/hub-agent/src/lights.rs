@@ -3,7 +3,10 @@
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use hub_core::{Effect, HidInfo, LightStatus, Lighting, Lights, Path, Rgb, Zone, frame, nearest};
+use hub_core::{
+    Effect, HidInfo, LightStatus, Lighting, Lights, Part, Path, Rgb, Supported, Zone, frame,
+    nearest,
+};
 use hub_drivers::{Light, LightDriver, light_driver_for};
 use hub_transport::HidTransport;
 
@@ -12,6 +15,8 @@ const FRAME: Duration = Duration::from_millis(50);
 /// Quiet time before a device that remembers its lights is written to: only the last of
 /// several quick changes counts.
 const QUIET: Duration = Duration::from_millis(600);
+/// For the computer to be ready after sleep.
+const WAKE: Duration = Duration::from_secs(3);
 const RETRY: Duration = Duration::from_secs(30);
 /// How often to look for other programs while an effect is moving.
 const LOOK: Duration = Duration::from_secs(30);
@@ -20,12 +25,16 @@ const LOOK: Duration = Duration::from_secs(30);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     pub id: String,
+    /// Empty for a part.
     pub info: HidInfo,
+    /// Inside the computer: the helper reaches it.
+    pub part: Option<Part>,
     /// Whether it can be reached now: a controller can be listed while it is off.
     pub online: bool,
     pub battery: Option<u8>,
 }
 
+#[derive(Clone)]
 pub enum Command {
     Targets(Vec<Target>),
     /// The user chose lights for this device.
@@ -36,6 +45,8 @@ pub enum Command {
     Moved,
     /// Try again where it did not work.
     Retry,
+    /// The computer slept, and what does not remember its lights may have lost them.
+    Resumed,
     Locked(bool),
 }
 
@@ -54,11 +65,58 @@ pub trait Host {
     fn rival(&self, rivals: &[(&str, &str)]) -> Option<String>;
     /// The way of the shared effect through this device.
     fn path(&self, id: &str) -> Option<Path>;
+    /// Lights a part of the computer.
+    fn light_part(&self, id: &str, lighting: &Lighting) -> Result<()>;
+}
+
+/// How a device is controlled.
+enum Control {
+    Hid(&'static dyn LightDriver),
+    Part(Part),
+}
+
+impl Control {
+    fn of(target: &Target) -> Option<Self> {
+        match &target.part {
+            Some(part) => Some(Self::Part(part.clone())),
+            None => light_driver_for(&target.info).map(Self::Hid),
+        }
+    }
+
+    fn effects(&self) -> Vec<Supported> {
+        match self {
+            Self::Hid(driver) => driver.effects(),
+            Self::Part(part) => part.effects.clone(),
+        }
+    }
+
+    /// Runs the effects itself.
+    fn is_onboard(&self) -> bool {
+        match self {
+            Self::Hid(driver) => driver.onboard(),
+            Self::Part(_) => true,
+        }
+    }
+
+    /// Still has its lights after it was off.
+    fn remembers(&self) -> bool {
+        match self {
+            Self::Hid(driver) => driver.onboard(),
+            Self::Part(part) => part.remembers,
+        }
+    }
+
+    fn rivals(&self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Self::Hid(driver) => driver.rivals(),
+            Self::Part(_) => &[],
+        }
+    }
 }
 
 struct Unit {
     target: Target,
-    driver: &'static dyn LightDriver,
+    control: Control,
     choice: Choice,
     /// The choice as this device can show it.
     lighting: Option<Lighting>,
@@ -98,7 +156,7 @@ impl Engine {
             Command::Moved => {
                 // Devices with their own effects do not see where they are.
                 for unit in self.units.iter_mut().filter(|u| {
-                    u.choice.shared && !u.driver.onboard() && u.status == LightStatus::Applied
+                    u.choice.shared && !u.control.is_onboard() && u.status == LightStatus::Applied
                 }) {
                     unit.due = Some(now);
                 }
@@ -107,6 +165,14 @@ impl Engine {
                 for unit in &mut self.units {
                     if matches!(unit.status, LightStatus::InUse(_) | LightStatus::Failed(_)) {
                         unit.due = Some(now);
+                    }
+                }
+            }
+            Command::Resumed => {
+                for unit in &mut self.units {
+                    if !unit.control.remembers() && unit.status == LightStatus::Applied {
+                        unit.last.clear();
+                        unit.due = Some(now + WAKE);
                     }
                 }
             }
@@ -122,17 +188,21 @@ impl Engine {
     fn set_targets(&mut self, targets: Vec<Target>, now: Instant, epoch: Instant, host: &dyn Host) {
         let mut old = std::mem::take(&mut self.units);
         for target in targets {
-            let Some(driver) = light_driver_for(&target.info) else { continue };
-            let known = old
-                .iter()
-                .position(|u| u.target.id == target.id && u.target.info.path == target.info.path);
+            let Some(control) = Control::of(&target) else { continue };
+            let same = |u: &Unit| {
+                let known = &u.target;
+                known.id == target.id
+                    && known.info.path == target.info.path
+                    && known.part == target.part
+            };
+            let known = old.iter().position(same);
             let Some(at) = known else {
                 let mut unit = Unit {
+                    zones: target.part.as_ref().map_or_else(Vec::new, |p| p.zones.clone()),
                     target,
-                    driver,
+                    control,
                     choice: Choice::default(),
                     lighting: None,
-                    zones: Vec::new(),
                     status: LightStatus::Idle,
                     light: None,
                     last: Vec::new(),
@@ -175,8 +245,8 @@ impl Engine {
 
     pub fn lights(&self) -> Vec<(String, Lights)> {
         let lights = |u: &Unit| Lights {
-            effects: u.driver.effects(),
-            onboard: u.driver.onboard(),
+            effects: u.control.effects(),
+            onboard: u.control.is_onboard(),
             zones: u.zones.clone(),
             lighting: u.lighting,
             status: u.status.clone(),
@@ -188,7 +258,7 @@ impl Engine {
 impl Unit {
     /// Moved by this program, frame by frame.
     fn is_streaming(&self) -> bool {
-        !self.driver.onboard() && self.lighting.is_some_and(|l| l.effect.is_animated())
+        !self.control.is_onboard() && self.lighting.is_some_and(|l| l.effect.is_animated())
     }
 
     /// The device appeared, or went away while still listed.
@@ -197,7 +267,7 @@ impl Unit {
         self.last.clear();
         self.status = LightStatus::Idle;
         self.read_choice(epoch, host);
-        let needed = self.lighting.is_some() && !(self.driver.onboard() && self.choice.sent);
+        let needed = self.lighting.is_some() && !(self.control.remembers() && self.choice.sent);
         self.due = (self.target.online && needed).then_some(now);
     }
 
@@ -205,7 +275,7 @@ impl Unit {
         self.choice = host.choice(&self.target.id);
         self.lighting = self.choice.lighting;
         if self.choice.shared {
-            self.lighting = self.lighting.map(|l| nearest(&self.driver.effects(), l));
+            self.lighting = self.lighting.map(|l| nearest(&self.control.effects(), l));
             self.started = epoch;
         }
     }
@@ -221,7 +291,7 @@ impl Unit {
             self.light = None;
             self.status = LightStatus::Idle;
         }
-        let wait = if self.driver.onboard() { QUIET } else { Duration::ZERO };
+        let wait = if self.control.is_onboard() { QUIET } else { Duration::ZERO };
         let needed = self.target.online && self.lighting.is_some();
         self.due = needed.then_some(now + wait);
     }
@@ -232,7 +302,7 @@ impl Unit {
         // A moving effect looks only now and then; everything else looks every time.
         if self.light.is_none() || self.looked.is_none_or(|at| now >= at + LOOK) {
             self.looked = Some(now);
-            if let Some(name) = host.rival(self.driver.rivals()) {
+            if let Some(name) = host.rival(self.control.rivals()) {
                 self.light = None;
                 self.last.clear();
                 self.status = LightStatus::InUse(name);
@@ -242,7 +312,7 @@ impl Unit {
         match self.send(transport, lighting, now, host) {
             Ok(()) => {
                 self.status = LightStatus::Applied;
-                if self.driver.onboard()
+                if self.control.is_onboard()
                     && let Some(chosen) = self.choice.lighting
                 {
                     host.mark_sent(&self.target.id, chosen);
@@ -258,7 +328,7 @@ impl Unit {
                 self.last.clear();
                 self.status = LightStatus::Failed(format!("{error:#}"));
                 // Writing again and again could wear a device that remembers.
-                self.due = (!self.driver.onboard()).then_some(now + RETRY);
+                self.due = (!self.control.is_onboard()).then_some(now + RETRY);
             }
         }
     }
@@ -270,15 +340,19 @@ impl Unit {
         now: Instant,
         host: &dyn Host,
     ) -> Result<()> {
+        let driver = match &self.control {
+            Control::Hid(driver) => *driver,
+            Control::Part(part) => return host.light_part(&part.id, &lighting),
+        };
         let light = match &mut self.light {
             Some(light) => light,
             closed => {
-                let light = self.driver.open(transport, &self.target.info)?;
+                let light = driver.open(transport, &self.target.info)?;
                 self.zones = light.zones();
                 closed.insert(light)
             }
         };
-        if self.driver.onboard() {
+        if driver.onboard() {
             return light.apply(&lighting);
         }
         let leds: usize = self.zones.iter().map(|z| usize::from(z.leds)).sum();
@@ -359,6 +433,8 @@ mod tests {
         choice: Cell<Choice>,
         rival: Cell<Option<&'static str>>,
         looks: Cell<usize>,
+        /// What the helper was asked for, and whether it fails.
+        helper: RefCell<(Vec<Effect>, bool)>,
         desk: RefCell<(Desk, Vec<DeviceState>)>,
     }
 
@@ -376,6 +452,12 @@ mod tests {
         fn path(&self, id: &str) -> Option<Path> {
             let (desk, devices) = &*self.desk.borrow();
             desk.path(id, devices)
+        }
+        fn light_part(&self, id: &str, lighting: &Lighting) -> Result<()> {
+            assert_eq!(id, "inside:memory");
+            let (asked, fails) = &mut *self.helper.borrow_mut();
+            asked.push(lighting.effect);
+            if *fails { bail!("gone") } else { Ok(()) }
         }
     }
 
@@ -401,12 +483,12 @@ mod tests {
             usage: 5,
             ..Default::default()
         };
-        Target { id: "x".into(), info, online: true, battery: Some(50) }
+        Target { id: "x".into(), info, part: None, online: true, battery: Some(50) }
     }
 
     fn board() -> Target {
         let info = HidInfo { path: "b".into(), vid: 0x26CE, pid: 0x01A2, ..Default::default() };
-        Target { id: "x".into(), info, online: true, battery: None }
+        Target { id: "x".into(), info, part: None, online: true, battery: None }
     }
 
     struct Bench {
@@ -607,5 +689,78 @@ mod tests {
         bench.send(Command::Moved);
         bench.pass(MINUTE);
         assert!(effects(&bench).is_empty());
+    }
+
+    fn memory(remembers: bool) -> Target {
+        let effects = Supported::software()
+            .into_iter()
+            .filter(|s| matches!(s.effect, Effect::Static | Effect::Rainbow))
+            .collect();
+        let part = Part {
+            id: "inside:memory".into(),
+            name: "Memory".into(),
+            kind: DeviceKind::Memory,
+            effects,
+            zones: vec![Zone { name: "Module 1".into(), leds: 5 }],
+            remembers,
+        };
+        let info = HidInfo::default();
+        Target { id: part.id.clone(), info, part: Some(part), online: true, battery: None }
+    }
+
+    #[test]
+    fn a_part_gets_its_lights_again_unless_it_remembers_them() {
+        for remembers in [false, true] {
+            let (fake, host, mut engine) =
+                (Fake::default(), FakeHost::default(), Engine::default());
+            let start = Instant::now();
+            engine.handle(Command::Targets(vec![memory(remembers)]), start, &host);
+            engine.tick(&fake, start, &host);
+            assert!(host.helper.borrow().0.is_empty(), "nothing was chosen");
+            assert_eq!(engine.lights()[0].1.zones.len(), 1, "known without asking");
+
+            host.choose(Effect::Rainbow);
+            engine.handle(Command::Changed("inside:memory".into()), start, &host);
+            engine.tick(&fake, start + QUIET, &host);
+            assert_eq!(engine.lights()[0].1.status, LightStatus::Applied);
+            assert_eq!(engine.next_due(), None, "it moves by itself");
+
+            let later = start + Duration::from_secs(60);
+            engine.handle(Command::Resumed, later, &host);
+            engine.tick(&fake, later + WAKE, &host);
+            // The computer was off.
+            let mut engine = Engine::default();
+            engine.handle(Command::Targets(vec![memory(remembers)]), later, &host);
+            engine.tick(&fake, later, &host);
+            assert_eq!(host.helper.borrow().0.len(), if remembers { 1 } else { 3 });
+        }
+    }
+
+    #[test]
+    fn a_part_that_fails_is_tried_again_only_when_asked() {
+        let (fake, host, mut engine) = (Fake::default(), FakeHost::default(), Engine::default());
+        let now = Instant::now();
+        host.choose(Effect::Static);
+        host.helper.borrow_mut().1 = true;
+        engine.handle(Command::Targets(vec![memory(false)]), now, &host);
+        engine.tick(&fake, now, &host);
+        assert_eq!(engine.lights()[0].1.status, LightStatus::Failed("gone".into()));
+        assert_eq!(engine.next_due(), None);
+        host.helper.borrow_mut().1 = false;
+        engine.handle(Command::Retry, now, &host);
+        engine.tick(&fake, now, &host);
+        assert_eq!(engine.lights()[0].1.status, LightStatus::Applied);
+    }
+
+    #[test]
+    fn waits_for_the_other_program_before_it_asks_the_helper() {
+        let (fake, host, mut engine) = (Fake::default(), FakeHost::default(), Engine::default());
+        let now = Instant::now();
+        host.choose(Effect::Static);
+        host.rival.set(Some("OpenRGB"));
+        engine.handle(Command::Targets(vec![memory(false)]), now, &host);
+        engine.tick(&fake, now, &host);
+        assert_eq!(engine.lights()[0].1.status, LightStatus::InUse("OpenRGB".into()));
+        assert!(host.helper.borrow().0.is_empty());
     }
 }

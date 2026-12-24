@@ -1,5 +1,6 @@
 //! Finds devices and keeps their battery levels current, on one thread that sleeps in between.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -8,14 +9,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use hub_core::{
-    AlertRule, Bus, DeviceKind, DeviceState, HidInfo, Lighting, Lights, Link, Path, Place, Sample,
-    Settings, Snapshot, Status,
+    AlertRule, Bus, DeviceKind, DeviceState, HelperState, HidInfo, Lighting, Lights, Link, Part,
+    Path, Place, Sample, Settings, Snapshot, Status,
 };
 use hub_drivers::{Driver, Found, catalog, driver_for, fallback, light_driver_for};
-use hub_transport::{HidApiTransport, HidTransport};
+use hub_transport::{HidApiTransport, HidDevice, HidTransport};
 
 use crate::lights::{Choice, Command, Engine, Host, Target};
-use crate::{programs, shell, store::Store};
+use crate::{inside, programs, shell, store::Store};
 
 /// Waits after a device appears or stops answering: links take a few seconds to come up.
 const SETTLE: [u64; 4] = [3, 5, 10, 15];
@@ -24,6 +25,8 @@ const PATIENCE: usize = 3;
 /// Windows announces devices; elsewhere only a rescan finds them. It also notices devices that
 /// another program released.
 const RESCAN: Duration = Duration::from_secs(if cfg!(windows) { 300 } else { 30 });
+/// How often to see whether a program that uses the lights inside the computer was closed.
+const AGAIN: Duration = Duration::from_secs(60);
 /// One physical device arrives as several collections.
 const DEBOUNCE: Duration = Duration::from_secs(1);
 /// A device moved to its cable if it was read wirelessly up to this many seconds before.
@@ -32,13 +35,15 @@ const MOVED: u64 = 900;
 enum Event {
     DevicesChanged,
     Refresh,
+    /// What the helper found inside the computer.
+    Parts(HelperState, Vec<Part>),
 }
 
 struct State {
     revision: u64,
     snapshot: Snapshot,
-    /// By device id.
-    lights: Vec<(String, Lights)>,
+    /// By device id: those of the parts of the computer, then all others.
+    lights: [Vec<(String, Lights)>; 2],
     store: Store,
 }
 
@@ -47,7 +52,9 @@ type Shared = Arc<(Mutex<State>, Condvar)>;
 pub struct Monitor {
     shared: Shared,
     events: Mutex<Sender<Event>>,
-    lights: Mutex<Sender<Command>>,
+    /// For the parts of the computer, then for all other devices.
+    lights: [Mutex<Sender<Command>>; 2],
+    parts: Mutex<Sender<()>>,
 }
 
 impl Monitor {
@@ -56,15 +63,47 @@ impl Monitor {
         let mut poller = Poller::known(store.devices(), store.places().clone(), fallback());
         let snapshot =
             Snapshot { scanning: true, settings: store.settings(), ..Default::default() };
-        let state = State { revision: 1, snapshot, lights: Vec::new(), store };
+        let state = State { revision: 1, snapshot, lights: Default::default(), store };
         let shared = Shared::new((Mutex::new(state), Condvar::new()));
-        let (lights, commands) = mpsc::channel();
+        // The helper takes seconds to start. On its own thread no other light waits for it.
+        let (inside_lights, commands) = mpsc::channel();
         let owner = shared.clone();
         thread::Builder::new()
-            .name("lights".into())
-            .spawn(move || run_lights(&owner, &commands))?;
-        let targets = lights.clone();
+            .name("lights inside".into())
+            .spawn(move || run_lights(&owner, &commands, &NoHid, INSIDE))?;
+        let (lights, commands) = mpsc::channel();
+        let owner = shared.clone();
+        thread::Builder::new().name("lights".into()).spawn(move || {
+            // Its own, because it must stay on this thread.
+            match HidApiTransport::new() {
+                Ok(transport) => run_lights(&owner, &commands, &transport, OUTSIDE),
+                Err(error) => eprintln!("lights: {error:#}"),
+            }
+        })?;
+        let targets = [inside_lights.clone(), lights.clone()];
         let (events, inbox) = mpsc::channel();
+        let (parts, look) = mpsc::channel();
+        let found = events.clone();
+        thread::Builder::new().name("inside".into()).spawn(move || {
+            loop {
+                let waits = Cell::new(false);
+                let report = |state, parts| {
+                    waits.set(matches!(state, HelperState::InUse(_)));
+                    let _ = found.send(Event::Parts(state, parts));
+                };
+                inside::look(&report);
+                // Until the other program was closed, or until someone asks.
+                let asked = match waits.get() {
+                    true => look.recv_timeout(AGAIN),
+                    false => look.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                };
+                if asked == Err(RecvTimeoutError::Disconnected) {
+                    return;
+                }
+                // Several requests are one.
+                while look.try_recv().is_ok() {}
+            }
+        })?;
         let sender = Mutex::new(events.clone());
         let watching = hub_transport::watch_changes(move || {
             let _ = sender.lock().unwrap().send(Event::DevicesChanged);
@@ -82,7 +121,9 @@ impl Monitor {
                     let targets_now = poller.light_targets(&snapshot);
                     // First, because the lights look their devices up in it.
                     publish(&output, snapshot);
-                    let _ = targets.send(Command::Targets(targets_now));
+                    let (inner, outer) = targets_now.into_iter().partition(|t| t.part.is_some());
+                    let _ = targets[INSIDE].send(Command::Targets(inner));
+                    let _ = targets[OUTSIDE].send(Command::Targets(outer));
                 };
                 // Created here because it must stay on this thread; retried on every scan.
                 let scanned = match &mut transport {
@@ -98,15 +139,23 @@ impl Monitor {
                     publish(&poller);
                     let next = poller.next_due().map_or(rescan_at, |due| due.min(rescan_at));
                     match inbox.recv_timeout(next.saturating_duration_since(Instant::now())) {
+                        Ok(Event::Parts(state, parts)) => poller.set_parts(state, parts),
                         Ok(first) => {
                             let mut refresh = matches!(first, Event::Refresh);
                             while !refresh {
                                 match inbox.recv_timeout(DEBOUNCE) {
+                                    Ok(Event::Parts(state, parts)) => {
+                                        poller.set_parts(state, parts);
+                                    }
                                     Ok(event) => refresh = matches!(event, Event::Refresh),
                                     Err(_) => break,
                                 }
                             }
-                            while inbox.try_recv().is_ok() {}
+                            while let Ok(event) = inbox.try_recv() {
+                                if let Event::Parts(state, parts) = event {
+                                    poller.set_parts(state, parts);
+                                }
+                            }
                             poller.restart();
                             break;
                         }
@@ -117,16 +166,29 @@ impl Monitor {
                 }
             }
         })?;
-        Ok(Self { shared, events: Mutex::new(events), lights: Mutex::new(lights) })
+        Ok(Self {
+            shared,
+            events: Mutex::new(events),
+            lights: [Mutex::new(inside_lights), Mutex::new(lights)],
+            parts: Mutex::new(parts),
+        })
     }
 
     pub fn refresh(&self) {
         let _ = self.events.lock().unwrap().send(Event::Refresh);
+        let _ = self.parts.lock().unwrap().send(());
         self.command(Command::Retry);
     }
 
+    /// The computer is back from sleep.
+    pub fn resumed(&self) {
+        self.command(Command::Resumed);
+    }
+
     fn command(&self, command: Command) {
-        let _ = self.lights.lock().unwrap().send(command);
+        for lights in &self.lights {
+            let _ = lights.lock().unwrap().send(command.clone());
+        }
     }
 
     pub fn set_lighting(&self, id: String, lighting: Option<Lighting>) -> Result<(), String> {
@@ -229,9 +291,10 @@ fn publish(shared: &Shared, mut snapshot: Snapshot) {
     }
 }
 
-fn attach(lights: &[(String, Lights)], devices: &mut [DeviceState]) {
+fn attach(lights: &[Vec<(String, Lights)>], devices: &mut [DeviceState]) {
     for device in devices {
-        device.lights = lights.iter().find(|(id, _)| *id == device.id).map(|(_, l)| l.clone());
+        device.lights =
+            lights.iter().flatten().find(|(id, _)| *id == device.id).map(|(_, l)| l.clone());
     }
 }
 
@@ -249,14 +312,33 @@ impl Host for Shared {
         let state = self.0.lock().unwrap();
         state.store.desk().path(id, &state.snapshot.devices)
     }
+    fn light_part(&self, id: &str, lighting: &Lighting) -> Result<()> {
+        inside::apply(id, lighting)
+    }
 }
 
-fn run_lights(shared: &Shared, commands: &Receiver<Command>) {
-    // Its own, because it must stay on this thread.
-    let transport = match HidApiTransport::new() {
-        Ok(transport) => transport,
-        Err(error) => return eprintln!("lights: {error:#}"),
-    };
+/// Indices of `State::lights` and `Monitor::lights`.
+const INSIDE: usize = 0;
+const OUTSIDE: usize = 1;
+
+/// For the parts of the computer, which are no HID devices.
+struct NoHid;
+
+impl HidTransport for NoHid {
+    fn enumerate(&mut self) -> Result<Vec<HidInfo>> {
+        Ok(Vec::new())
+    }
+    fn open(&self, _: &HidInfo) -> Result<Box<dyn HidDevice>> {
+        anyhow::bail!("this is not a HID device")
+    }
+}
+
+fn run_lights(
+    shared: &Shared,
+    commands: &Receiver<Command>,
+    transport: &dyn HidTransport,
+    kind: usize,
+) {
     let mut engine = Engine::default();
     let mut known = Vec::new();
     loop {
@@ -269,7 +351,7 @@ fn run_lights(shared: &Shared, commands: &Receiver<Command>) {
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
-        engine.tick(&transport, Instant::now(), shared);
+        engine.tick(transport, Instant::now(), shared);
         let lights = engine.lights();
         if lights == known {
             continue;
@@ -279,7 +361,7 @@ fn run_lights(shared: &Shared, commands: &Receiver<Command>) {
         {
             let (state, changed) = &**shared;
             let state = &mut *state.lock().unwrap();
-            state.lights = lights;
+            state.lights[kind] = lights;
             attach(&state.lights, &mut state.snapshot.devices);
             state.revision += 1;
             changed.notify_all();
@@ -328,6 +410,9 @@ struct Poller {
     places: Places,
     /// Finds more devices on its own. Always the last source, if there is one.
     fallback: Option<&'static dyn Driver>,
+    /// Inside the computer.
+    parts: Vec<Part>,
+    helper: HelperState,
     error: Option<String>,
 }
 
@@ -424,6 +509,11 @@ impl Poller {
         self.scanned = true;
         self.present = infos;
         Ok(())
+    }
+
+    fn set_parts(&mut self, state: HelperState, parts: Vec<Part>) {
+        self.helper = state;
+        self.parts = parts;
     }
 
     /// Reads everything again soon, with the short waits.
@@ -571,7 +661,15 @@ impl Poller {
         unknown.retain(|d| {
             !listed(&d.id) && !places.clone().any(|(p, id)| is_behind(p, &d.id) && listed(id))
         });
-        Snapshot { devices, unknown, scanning, error: self.error.clone(), ..Default::default() }
+        devices.extend(self.parts.iter().map(describe_part));
+        Snapshot {
+            devices,
+            unknown,
+            scanning,
+            error: self.error.clone(),
+            helper: self.helper.clone(),
+            ..Default::default()
+        }
     }
 
     fn light_targets(&self, snapshot: &Snapshot) -> Vec<Target> {
@@ -599,6 +697,7 @@ impl Poller {
             let target = Target {
                 id: device.id.clone(),
                 info: info.clone(),
+                part: None,
                 online: reached.contains(&device.status),
                 battery: device.level.map(|l| l.percent),
             };
@@ -607,7 +706,14 @@ impl Poller {
                 None => targets.push((rank, target)),
             }
         }
-        targets.into_iter().map(|(_, target)| target).collect()
+        let parts = self.parts.iter().map(|part| Target {
+            id: part.id.clone(),
+            info: HidInfo::default(),
+            part: Some(part.clone()),
+            online: true,
+            battery: None,
+        });
+        targets.into_iter().map(|(_, target)| target).chain(parts).collect()
     }
 
     /// Adds products that have a driver, but where it found no battery: a mouse that only works
@@ -817,6 +923,21 @@ fn describe((vid, pid): (u16, u16), infos: &[&HidInfo], locked: bool) -> DeviceS
             (_, true) => Status::Unsupported,
             _ => Status::PluggedIn,
         },
+        level: None,
+        coarse: false,
+        alert: AlertRule::default(),
+        lights: None,
+        power: Default::default(),
+    }
+}
+
+fn describe_part(part: &Part) -> DeviceState {
+    DeviceState {
+        id: part.id.clone(),
+        name: part.name.clone(),
+        kind: part.kind,
+        link: Link::Inside,
+        status: Status::PluggedIn,
         level: None,
         coarse: false,
         alert: AlertRule::default(),
@@ -1251,7 +1372,7 @@ mod tests {
         let state = State {
             revision: 1,
             snapshot: Snapshot::default(),
-            lights: Vec::new(),
+            lights: Default::default(),
             store: Store::in_memory(),
         };
         let shared = Shared::new((Mutex::new(state), Condvar::new()));

@@ -14,6 +14,7 @@ cargo build --release
 
 - `hub-agent`: the resident process. On Windows it shows the tray icon and opens the window; `--background` starts without the window.
 - `hub-ui`: the window. On Windows the agent opens it.
+- `hub-helper`: optional service for the lights of memory modules and graphics cards, turned on in the settings. Memory also needs [PawnIO](https://pawnio.eu).
 - `hub-cli`: diagnostics. Run it without arguments to see the commands.
 
 ### Windows installer
