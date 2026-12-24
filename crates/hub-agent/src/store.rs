@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use hub_core::branding::{APP_ID, OLD_APP_ID};
 use hub_core::{
     AlertRule, Desk, DeviceState, FanMode, FanRule, Lighting, Place, Profile, SAMPLE_INTERVAL,
-    Sample, Settings, Status, duration,
+    Sample, Settings, Status, duration, local_name, say,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
@@ -289,7 +289,15 @@ impl Store {
     pub fn save_profile(&mut self, name: &str) -> Result<(), String> {
         let name = name.trim();
         if name.is_empty() || name.chars().count() > Desk::MAX_NAME {
-            return Err(format!("A name has 1 to {} characters.", Desk::MAX_NAME));
+            return Err(say!(
+                [
+                    "A name has 1 to {} characters.",
+                    "Um nome tem de 1 a {} caracteres.",
+                    "Un nombre tiene de 1 a {} caracteres.",
+                    "Ein Name hat 1 bis {} Zeichen."
+                ],
+                Desk::MAX_NAME
+            ));
         }
         let own = self.devices.iter().filter_map(|(id, s)| Some((id.clone(), s.lighting?)));
         let profile = Profile { name: name.into(), shared: self.desk.shared, own: own.collect() };
@@ -298,7 +306,15 @@ impl Store {
         match profiles.iter_mut().find(|p| p.name == name) {
             Some(old) => *old = profile,
             None if full => {
-                return Err(format!("There are already {} profiles.", Desk::MAX_PROFILES));
+                return Err(say!(
+                    [
+                        "There are already {} profiles.",
+                        "Já existem {} perfis.",
+                        "Ya hay {} perfiles.",
+                        "Es gibt bereits {} Profile."
+                    ],
+                    Desk::MAX_PROFILES
+                ));
             }
             None => profiles.push(profile),
         }
@@ -309,7 +325,14 @@ impl Store {
     /// Devices that the profile does not know keep their own choice.
     pub fn apply_profile(&mut self, name: &str) -> Result<(), String> {
         let profile = self.desk.profiles.iter().find(|p| p.name == name);
-        let Profile { shared, own, .. } = profile.ok_or("There is no such profile.")?.clone();
+        let Profile { shared, own, .. } = profile
+            .ok_or(say!(
+                "There is no such profile.",
+                "Esse perfil não existe.",
+                "Ese perfil no existe.",
+                "Dieses Profil gibt es nicht."
+            ))?
+            .clone();
         for (id, lighting) in own {
             self.devices.entry(id).or_default().lighting = Some(lighting);
         }
@@ -434,10 +457,24 @@ impl Saved {
         }
         self.alerted = Some(percent);
         rule.notify.then(|| Alert {
-            title: format!("{}: {percent}%", device.name),
+            title: format!("{}: {percent}%", local_name(&device.name)),
             text: match device.power.use_left {
-                Some(left) => format!("Low battery. About {} of use left.", duration(left)),
-                None => "Low battery. Plug in the cable to keep going.".into(),
+                Some(left) => say!(
+                    [
+                        "Low battery. About {} of use left.",
+                        "Bateria fraca. Cerca de {} de uso restantes.",
+                        "Batería baja. Quedan unos {} de uso.",
+                        "Akku schwach. Noch etwa {} Nutzung."
+                    ],
+                    duration(left)
+                ),
+                None => say!(
+                    "Low battery. Plug in the cable to keep going.",
+                    "Bateria fraca. Conecte o cabo para continuar usando.",
+                    "Batería baja. Conecta el cable para seguir usándolo.",
+                    "Akku schwach. Schließen Sie das Kabel an, um weiterzumachen."
+                )
+                .into(),
             },
         })
     }
@@ -449,9 +486,23 @@ impl Saved {
             return None;
         }
         device.alert.notify.then(|| Alert {
-            title: format!("{}: about {} left", device.name, duration(left)),
-            text: format!(
-                "At {}%, going by how you use it.",
+            title: say!(
+                [
+                    "{}: about {} left",
+                    "{}: cerca de {} restantes",
+                    "{}: quedan unos {}",
+                    "{}: noch etwa {}"
+                ],
+                local_name(&device.name),
+                duration(left)
+            ),
+            text: say!(
+                [
+                    "At {}%, going by how you use it.",
+                    "Com {}%, estimado pelo seu uso.",
+                    "Al {}%, estimado según tu uso.",
+                    "Bei {}%, nach Ihrer Nutzung geschätzt."
+                ],
                 device.level.map_or(0, |l| l.percent)
             ),
         })
@@ -459,10 +510,39 @@ impl Saved {
 
     fn check_charged(&mut self, device: &DeviceState, now: u64) -> Option<Alert> {
         let (took, certain) = self.learned.charged(device, now)?;
-        let state = if certain { "is fully charged" } else { "should be fully charged" };
+        let name = local_name(&device.name);
+        let title = if certain {
+            say!(
+                [
+                    "{} is fully charged",
+                    "{}: carga completa",
+                    "{}: carga completa",
+                    "{} ist voll geladen"
+                ],
+                name
+            )
+        } else {
+            say!(
+                [
+                    "{} should be fully charged",
+                    "{}: a carga já deve estar completa",
+                    "{}: la carga ya debería estar completa",
+                    "{} sollte voll geladen sein"
+                ],
+                name
+            )
+        };
         device.alert.notify.then(|| Alert {
-            title: format!("{} {state}", device.name),
-            text: format!("It took about {}. You can unplug it.", duration(took)),
+            title,
+            text: say!(
+                [
+                    "It took about {}. You can unplug it.",
+                    "Levou cerca de {}. Você pode desconectar.",
+                    "Tardó unos {}. Puedes desconectarlo.",
+                    "Es dauerte etwa {}. Sie können das Kabel abziehen."
+                ],
+                duration(took)
+            ),
         })
     }
 }
@@ -689,8 +769,14 @@ mod tests {
         let old = store.settings();
         assert_eq!((old.notify, old.palette), (false, Palette::Graphite));
         assert_eq!((old.design, old.tray_panel), (Design::Panel, false));
-        let new =
-            Settings { palette: Palette::Plum, design: Design::Stage, tray_panel: true, ..old };
+        assert_eq!(old.language, None, "follows the system");
+        let new = Settings {
+            palette: Palette::Plum,
+            design: Design::Stage,
+            tray_panel: true,
+            language: Some(hub_core::Language::German),
+            ..old
+        };
         store.set_settings(new);
         assert_eq!(dir.open(NOW).settings(), new);
     }

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use hub_core::branding::APP_NAME;
+use hub_core::{branding::APP_NAME, say};
 use hub_ipc::window;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -36,6 +36,8 @@ use crate::clicks::Clicks;
 const OPEN_WINDOW: u32 = WM_APP;
 /// The start with Windows was changed elsewhere, so the menu has to follow.
 const SHOW_STARTUP: u32 = WM_APP + 1;
+/// The language was changed.
+const TRANSLATE_MENU: u32 = WM_APP + 2;
 
 #[derive(Clone)]
 pub struct Handle(u32);
@@ -61,11 +63,23 @@ impl Handle {
         unsafe { PostThreadMessageW(self.0, OPEN_WINDOW, 0, 0) };
     }
 
+    pub fn translate_menu(&self) {
+        // SAFETY: as above.
+        unsafe { PostThreadMessageW(self.0, TRANSLATE_MENU, 0, 0) };
+    }
+
     pub fn set_startup(&self, on: bool) -> Result<(), String> {
         let result = autostart::set(on);
         // SAFETY: as above.
         unsafe { PostThreadMessageW(self.0, SHOW_STARTUP, 0, 0) };
-        result.map_err(|error| format!("Windows did not allow it: {error}"))
+        result.map_err(|error| {
+            say!([
+                "Windows did not allow it: {error}",
+                "O Windows não permitiu: {error}",
+                "Windows no lo permitió: {error}",
+                "Windows hat es nicht erlaubt: {error}"
+            ])
+        })
     }
 }
 
@@ -101,6 +115,19 @@ pub fn watch_end(pid: u32) -> impl FnOnce(Duration) -> bool {
 
 thread_local! {
     static STARTUP: RefCell<Option<CheckMenuItem>> = const { RefCell::new(None) };
+    /// To open and to quit.
+    static ENTRIES: RefCell<Option<[MenuItem; 2]>> = const { RefCell::new(None) };
+}
+
+fn translate_menu() {
+    let [open, startup, quit] = menu_texts();
+    STARTUP.with_borrow(|item| item.iter().for_each(|item| item.set_text(startup)));
+    ENTRIES.with_borrow(|entries| {
+        if let Some(entries) = entries {
+            entries[0].set_text(open);
+            entries[1].set_text(quit);
+        }
+    });
 }
 
 static UI: Mutex<Option<Child>> = Mutex::new(None);
@@ -215,10 +242,24 @@ unsafe extern "system" fn on_tray_message(
     unsafe { DefSubclassProc(window, message, wparam, lparam) }
 }
 
+fn menu_texts() -> [&'static str; 3] {
+    [
+        say!("Open", "Abrir", "Abrir", "Öffnen"),
+        say!(
+            "Start with the system",
+            "Iniciar com o sistema",
+            "Iniciar con el sistema",
+            "Mit dem System starten"
+        ),
+        say!("Quit", "Sair", "Salir", "Beenden"),
+    ]
+}
+
 pub fn run() -> Result<()> {
-    let open = MenuItem::new("Open", true, None);
-    let startup = CheckMenuItem::new("Start with the system", true, autostart::is_on(), None);
-    let quit = MenuItem::new("Quit", true, None);
+    let [open, startup, quit] = menu_texts();
+    let open = MenuItem::new(open, true, None);
+    let startup = CheckMenuItem::new(startup, true, autostart::is_on(), None);
+    let quit = MenuItem::new(quit, true, None);
     let menu = Menu::with_items(&[&open, &startup, &PredefinedMenuItem::separator(), &quit])?;
     let tray = TrayIconBuilder::new()
         .with_tooltip(APP_NAME)
@@ -246,6 +287,7 @@ pub fn run() -> Result<()> {
     let (open_id, startup_id, quit_id) =
         (open.id().clone(), startup.id().clone(), quit.id().clone());
     STARTUP.set(Some(startup));
+    ENTRIES.set(Some([open, quit]));
     MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
         if event.id == open_id {
             ask_ui(window::WINDOW);
@@ -298,6 +340,7 @@ fn message_loop() -> Result<()> {
                         item.iter().for_each(|item| item.set_checked(autostart::is_on()));
                     });
                 }
+                _ if msg.hwnd.is_null() && msg.message == TRANSLATE_MENU => translate_menu(),
                 _ => {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);

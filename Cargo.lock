@@ -2626,6 +2626,7 @@ dependencies = [
  "hub-update",
  "serde",
  "serde_json",
+ "sys-locale",
  "tray-icon",
  "widestring",
  "windows-sys 0.61.2",
@@ -2729,6 +2730,7 @@ dependencies = [
  "hub-ipc",
  "jiff",
  "objc2-app-kit 0.3.2",
+ "sys-locale",
  "windows-sys 0.61.2",
  "winresource",
 ]

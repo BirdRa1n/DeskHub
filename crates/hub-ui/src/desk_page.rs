@@ -12,7 +12,7 @@ use gpui::{
 };
 use hub_core::{
     Desk, DeviceState, Direction, Effect, LightStatus, Lighting, Place, Profile, Snapshot,
-    Supported,
+    Supported, say,
 };
 use hub_ipc::{Request, Response};
 
@@ -27,8 +27,17 @@ use crate::widgets::{
 };
 use crate::{Agent, Main, Page, empty, muted, wording};
 
-const HINT: &str =
-    "Place the devices as they sit on your desk. One effect can cross them in that order.";
+fn how_to_place() -> &'static str {
+    say!(
+        "Place the devices as they sit on your desk. One effect can cross them in that order.",
+        "Posicione os dispositivos como estão na sua mesa. Um efeito pode \
+                     atravessá-los nessa ordem.",
+        "Coloca los dispositivos como están en tu escritorio. Un efecto puede \
+                     recorrerlos en ese orden.",
+        "Ordnen Sie die Geräte wie auf Ihrem Schreibtisch an. Ein Effekt kann sie in \
+                     dieser Reihenfolge durchlaufen."
+    )
+}
 /// One press of an arrow key.
 const STEP: i32 = 10;
 /// How far a device can be pulled over the edge of the desk, in the units of the desk.
@@ -239,8 +248,22 @@ impl Main {
         let desk = Desk { shared, ..snapshot.desk.clone() };
         let devices = desk.arrange(&snapshot.devices);
         if devices.is_empty() {
-            let hint = "Devices whose lights this app can control appear here.";
-            return empty("No lights to place", hint, theme);
+            let hint = say!(
+                "Devices whose lights this app can control appear here.",
+                "Os dispositivos com luzes que este app controla aparecem aqui.",
+                "Aquí aparecen los dispositivos cuyas luces puede controlar esta aplicación.",
+                "Hier erscheinen Geräte, deren Beleuchtung diese App steuern kann."
+            );
+            return empty(
+                say!(
+                    "No lights to place",
+                    "Nenhuma luz para posicionar",
+                    "No hay luces que colocar",
+                    "Keine Beleuchtung zum Anordnen"
+                ),
+                hint,
+                theme,
+            );
         }
         let trouble = Self::desk_trouble(&devices, cx);
         let toggle = self.shared_row(&devices, theme, cx).into_any_element();
@@ -248,7 +271,7 @@ impl Main {
         div()
             .flex()
             .flex_col()
-            .child(muted(HINT, theme).mb(px(12.)))
+            .child(muted(how_to_place(), theme).mb(px(12.)))
             .child(notices("trouble", trouble, theme).below(14.))
             .child(self.canvas(&desk, snapshot, &devices, theme.unlit(), cx))
             .child(card(theme).mt(px(12.)).child(toggle).child(room(
@@ -263,7 +286,13 @@ impl Main {
 
     fn desk_error(&self) -> Option<Notice> {
         let advice = self.desk.error.clone()?;
-        let title = "That did not work".into();
+        let title = say!(
+            "That did not work",
+            "Isso não funcionou",
+            "No funcionó",
+            "Das hat nicht funktioniert"
+        )
+        .into();
         Some(Notice { glyph: "warning.svg", title, advice, alert: true, act: None })
     }
 
@@ -291,17 +320,47 @@ impl Main {
     ) -> Div {
         let shared = self.lighting();
         let hint = if shared.is_some() {
-            "Turn it off to give each device its own lights back."
+            say!(
+                "Turn it off to give each device its own lights back.",
+                "Desligue para devolver a cada dispositivo as próprias luzes.",
+                "Desactívalo para devolver a cada dispositivo sus propias luces.",
+                "Schalten Sie dies aus, damit jedes Gerät seine eigene Beleuchtung zurückerhält."
+            )
         } else {
-            "Each device shows what you chose on its page."
+            say!(
+                "Each device shows what you chose on its page.",
+                "Cada dispositivo mostra o que você escolheu na página dele.",
+                "Cada dispositivo muestra lo que elegiste en su página.",
+                "Jedes Gerät zeigt, was Sie auf seiner Seite gewählt haben."
+            )
         };
         let first = devices.iter().find_map(|(d, _)| d.lights.as_ref()?.lighting);
-        let toggle = switch("shared", "One effect for all devices", shared.is_some(), theme)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let own = first.filter(|l| l.effect != Effect::Battery).unwrap_or_default();
-                this.set_lighting(shared.is_none().then_some(own), cx);
-            }));
-        settings_row("One effect for all devices", Some(hint.into()), theme).child(toggle)
+        let toggle = switch(
+            "shared",
+            say!(
+                "One effect for all devices",
+                "Um efeito para todos os dispositivos",
+                "Un efecto para todos los dispositivos",
+                "Ein Effekt für alle Geräte"
+            ),
+            shared.is_some(),
+            theme,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            let own = first.filter(|l| l.effect != Effect::Battery).unwrap_or_default();
+            this.set_lighting(shared.is_none().then_some(own), cx);
+        }));
+        settings_row(
+            say!(
+                "One effect for all devices",
+                "Um efeito para todos os dispositivos",
+                "Un efecto para todos los dispositivos",
+                "Ein Effekt für alle Geräte"
+            ),
+            Some(hint.into()),
+            theme,
+        )
+        .child(toggle)
     }
 
     /// The desk in the Stage, or `None` when there is nothing to place.
@@ -342,9 +401,9 @@ impl Main {
             .flex_col()
             .gap(px(10.))
             .child(self.canvas(&desk, snapshot, &devices, theme.unlit(), cx))
-            .child(small(HINT, theme));
+            .child(small(how_to_place(), theme));
         Some(Scene {
-            title: "Desk".into(),
+            title: say!("Desk", "Mesa", "Escritorio", "Schreibtisch").into(),
             beside: None,
             body: halves(left, 480., column),
             film: Some(self.profile_film(&desk, snapshot, theme, cx)),
@@ -372,7 +431,10 @@ impl Main {
         for profile in &desk.profiles {
             let used = desk.uses(profile, &snapshot.devices);
             let name = profile.name.clone();
-            let label = format!("Use {name}. {}", wording::profile(profile));
+            let label = say!(
+                ["Use {name}. {}", "Usar {name}. {}", "Usar {name}. {}", "{name} verwenden. {}"],
+                wording::profile(profile)
+            );
             let ink = if used { theme.on_accent } else { theme.text };
             let first = profile.shared.or_else(|| profile.own.values().next().copied());
             let color = first.map_or(theme.fill, |l| solid(l.color));
@@ -407,10 +469,26 @@ impl Main {
                 .child(div().absolute().top(px(6.)).right(px(6.)).occlude().child(delete));
             cells.push(both.into_any_element());
         }
-        let keep = cell("keep".into(), "Save current lights".into(), false, theme)
-            .child(icon("plus.svg", 24., theme.text))
-            .child("Save current lights")
-            .on_click(cx.listener(|this, _, window, cx| this.start_naming(window, cx)));
+        let keep = cell(
+            "keep".into(),
+            say!(
+                "Save current lights",
+                "Salvar luzes atuais",
+                "Guardar luces actuales",
+                "Beleuchtung speichern"
+            )
+            .into(),
+            false,
+            theme,
+        )
+        .child(icon("plus.svg", 24., theme.text))
+        .child(say!(
+            "Save current lights",
+            "Salvar luzes atuais",
+            "Guardar luces actuales",
+            "Beleuchtung speichern"
+        ))
+        .on_click(cx.listener(|this, _, window, cx| this.start_naming(window, cx)));
         cells.push(keep.into_any_element());
         self.film(cells, None, None, theme)
     }
@@ -418,7 +496,10 @@ impl Main {
     /// Asks once more before it deletes.
     fn delete_button(&self, name: &str, theme: Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let sure = self.desk.deleting.as_deref() == Some(name);
-        let label = format!("Delete {name}{}", if sure { " for good" } else { "" });
+        let label = say!(
+            ["Delete {name}{}", "Excluir {name}{}", "Eliminar {name}{}", "{name}{} löschen"],
+            if sure { say!(" for good", " de vez", " para siempre", " endgültig") } else { "" }
+        );
         let name = name.to_owned();
         control(format!("delete-{name}"), label.into(), theme)
             .flex()
@@ -432,7 +513,13 @@ impl Main {
             .text_size(px(12.))
             .child(touch(true, 12., theme))
             .child(if sure {
-                "Delete for good".into_any_element()
+                say!(
+                    "Delete for good",
+                    "Excluir de vez",
+                    "Eliminar para siempre",
+                    "Endgültig löschen"
+                )
+                .into_any_element()
             } else {
                 icon("window-close.svg", 16., theme.text).into_any_element()
             })
@@ -516,7 +603,15 @@ impl Main {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let (id, grabbed) = (device.id.clone(), device.id.clone());
-        let label = format!("{}. Arrow keys move it.", device.name);
+        let label = say!(
+            [
+                "{}. Arrow keys move it.",
+                "{}. As setas o movem.",
+                "{}. Las flechas lo mueven.",
+                "{}. Die Pfeiltasten verschieben es."
+            ],
+            device.name
+        );
         let shadow = BoxShadow {
             color: gpui::black().opacity(0.5 * lift),
             offset: point(px(0.), px(8. * lift)),
@@ -572,15 +667,20 @@ impl Main {
         // The battery level is something of a single device.
         let available = |effect| effect != Effect::Battery;
         let effects = self.effects(hint, Some(lighting), available, None, theme, cx);
-        let hint = "Devices that run their own effects may ignore it.";
+        let hint = say!(
+            "Devices that run their own effects may ignore it.",
+            "Dispositivos que executam os próprios efeitos podem ignorá-la.",
+            "Los dispositivos que ejecutan sus propios efectos pueden ignorarla.",
+            "Geräte mit eigenen Effekten ignorieren sie möglicherweise."
+        );
         let choices = self.directions(lighting, theme, cx);
         let at = Direction::ALL.iter().position(|d| *d == lighting.direction);
-        let direction = settings_row("Direction", Some(hint.into()), theme).child(segments(
-            "direction",
-            at,
-            choices,
+        let direction = settings_row(
+            say!("Direction", "Direção", "Dirección", "Richtung"),
+            Some(hint.into()),
             theme,
-        ));
+        )
+        .child(segments("direction", at, choices, theme));
         div()
             .child(effects.border_t_1().border_color(theme.border))
             .children(self.light_settings(lighting, supported, theme, cx))
@@ -610,14 +710,23 @@ impl Main {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let new = settings_row(
-            "Profiles",
-            Some("Keep the lights of all devices and bring them back later.".into()),
+            say!("Profiles", "Perfis", "Perfiles", "Profile"),
+            Some(say!("Keep the lights of all devices and bring them back later.", "Guarde as luzes de todos os dispositivos e recupere-as depois.", "Guarda las luces de todos los dispositivos y recupéralas después.", "Speichern Sie die Beleuchtung aller Geräte und stellen Sie sie später wieder her.").into()),
             theme,
         );
         let new = match &self.desk.name {
             None => new.child(
-                quiet_button("keep", "Save current lights", theme)
-                    .on_click(cx.listener(|this, _, window, cx| this.start_naming(window, cx))),
+                quiet_button(
+                    "keep",
+                    say!(
+                        "Save current lights",
+                        "Salvar luzes atuais",
+                        "Guardar luces actuales",
+                        "Beleuchtung speichern"
+                    ),
+                    theme,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.start_naming(window, cx))),
             ),
             Some(field) => new.children(self.naming(field, theme, cx)),
         };
@@ -639,11 +748,11 @@ impl Main {
     fn naming(&self, field: &TextField, theme: Theme, cx: &mut Context<Self>) -> [AnyElement; 3] {
         [
             self.name_field(field, theme, cx).into_any_element(),
-            button("save", "Save", theme)
+            button("save", say!("Save", "Salvar", "Guardar", "Speichern"), theme)
                 .when(field.text.trim().is_empty(), |s| s.opacity(0.4))
                 .on_click(cx.listener(|this, _, _, cx| this.save_profile(cx)))
                 .into_any_element(),
-            quiet_button("cancel", "Cancel", theme)
+            quiet_button("cancel", say!("Cancel", "Cancelar", "Cancelar", "Abbrechen"), theme)
                 .on_click(cx.listener(|this, _, window, cx| this.stop_naming(window, cx)))
                 .into_any_element(),
         ]
@@ -661,22 +770,47 @@ impl Main {
         let (apply, delete) = (name.clone(), name.clone());
         settings_row(name.clone(), Some(wording::profile(profile).into()), theme)
             .child(if used {
-                muted("In use", theme).into_any_element()
+                muted(say!("In use", "Em uso", "En uso", "In Gebrauch"), theme).into_any_element()
             } else {
-                quiet_button(format!("apply-{name}"), "Use", theme)
-                    .aria_label(format!("Use {name}"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.ask(Request::ApplyProfile { name: apply.clone() }, cx);
-                    }))
-                    .into_any_element()
+                quiet_button(
+                    format!("apply-{name}"),
+                    say!("Use", "Usar", "Usar", "Verwenden"),
+                    theme,
+                )
+                .aria_label(say!(["Use {name}", "Usar {name}", "Usar {name}", "{name} verwenden"]))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.ask(Request::ApplyProfile { name: apply.clone() }, cx);
+                }))
+                .into_any_element()
             })
             .child(
                 quiet_button(
                     format!("delete-{name}"),
-                    if sure { "Delete for good" } else { "Delete" },
+                    if sure {
+                        say!(
+                            "Delete for good",
+                            "Excluir de vez",
+                            "Eliminar para siempre",
+                            "Endgültig löschen"
+                        )
+                    } else {
+                        say!("Delete", "Excluir", "Eliminar", "Löschen")
+                    },
                     theme,
                 )
-                .aria_label(format!("Delete {name}{}", if sure { " for good" } else { "" }))
+                .aria_label(say!(
+                    [
+                        "Delete {name}{}",
+                        "Excluir {name}{}",
+                        "Eliminar {name}{}",
+                        "{name}{} löschen"
+                    ],
+                    if sure {
+                        say!(" for good", " de vez", " para siempre", " endgültig")
+                    } else {
+                        ""
+                    }
+                ))
                 .when(sure, |s| s.text_color(theme.warning))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.delete_profile(&delete, sure, cx);
@@ -696,53 +830,58 @@ impl Main {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        control("name", "Name of the profile".into(), theme)
-            .role(Role::TextInput)
-            .aria_value(SharedString::from(field.text.clone()))
-            .track_focus(&self.desk.name_focus)
-            .cursor_text()
-            .relative()
-            .flex()
-            .flex_none()
-            .items_center()
-            .w(px(220.))
-            .h(px(30.))
-            .px(px(10.))
-            .overflow_hidden()
-            .rounded(px(8.))
-            .border_color(theme.text_muted)
-            .bg(theme.surface)
-            .focus(|s| s.border_color(theme.accent))
-            .child(text_field::receiver(self, cx))
-            .child(if field.text.is_empty() {
-                muted("Name", theme)
-            } else {
-                // A long name shows its end, where the caret is.
-                div()
-                    .flex()
-                    .w_full()
-                    .when(field.text.chars().count() > 24, |s| s.justify_end())
-                    .child(div().flex_none().child(format!("{}_", field.text)))
-            })
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                match event.keystroke.key.as_str() {
-                    "enter" => this.save_profile(cx),
-                    "backspace" => {
-                        if let Some(field) = &mut this.desk.name {
-                            field.erase();
-                        }
-                        cx.notify();
+        control(
+            "name",
+            say!("Name of the profile", "Nome do perfil", "Nombre del perfil", "Name des Profils")
+                .into(),
+            theme,
+        )
+        .role(Role::TextInput)
+        .aria_value(SharedString::from(field.text.clone()))
+        .track_focus(&self.desk.name_focus)
+        .cursor_text()
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .w(px(220.))
+        .h(px(30.))
+        .px(px(10.))
+        .overflow_hidden()
+        .rounded(px(8.))
+        .border_color(theme.text_muted)
+        .bg(theme.surface)
+        .focus(|s| s.border_color(theme.accent))
+        .child(text_field::receiver(self, cx))
+        .child(if field.text.is_empty() {
+            muted(say!("Name", "Nome", "Nombre", "Name"), theme)
+        } else {
+            // A long name shows its end, where the caret is.
+            div()
+                .flex()
+                .w_full()
+                .when(field.text.chars().count() > 24, |s| s.justify_end())
+                .child(div().flex_none().child(format!("{}_", field.text)))
+        })
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            match event.keystroke.key.as_str() {
+                "enter" => this.save_profile(cx),
+                "backspace" => {
+                    if let Some(field) = &mut this.desk.name {
+                        field.erase();
                     }
-                    "v" if event.keystroke.modifiers.secondary(cx) => {
-                        let pasted = cx.read_from_clipboard().and_then(|item| item.text());
-                        if let (Some(field), Some(text)) = (&mut this.desk.name, pasted) {
-                            field.insert(None, &text, false);
-                        }
-                        cx.notify();
-                    }
-                    _ => {}
+                    cx.notify();
                 }
-            }))
+                "v" if event.keystroke.modifiers.secondary(cx) => {
+                    let pasted = cx.read_from_clipboard().and_then(|item| item.text());
+                    if let (Some(field), Some(text)) = (&mut this.desk.name, pasted) {
+                        field.insert(None, &text, false);
+                    }
+                    cx.notify();
+                }
+                _ => {}
+            }
+        }))
     }
 }
 

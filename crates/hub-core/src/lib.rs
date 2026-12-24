@@ -6,6 +6,7 @@ mod desk;
 mod device;
 mod fan;
 mod hid;
+mod language;
 mod lighting;
 mod part;
 mod power;
@@ -20,6 +21,7 @@ pub use fan::{
     CurvePoint, Fan, FanFault, FanMode, FanReport, FanRule, FanState, Sensor, percent_at,
 };
 pub use hid::{Bus, HidInfo, ReportSizes};
+pub use language::{Language, local_name};
 pub use lighting::{
     Direction, Effect, LightStatus, Lighting, Lights, Rgb, Supported, Zone, frame, nearest,
 };

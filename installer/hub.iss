@@ -34,17 +34,27 @@ RestartApplications=no
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
+Name: "de"; MessagesFile: "compiler:Languages\German.isl"
 
 [CustomMessages]
 en.Autostart=Start with Windows, in the background
 pt.Autostart=Iniciar com o Windows, em segundo plano
+es.Autostart=Iniciar con Windows, en segundo plano
+de.Autostart=Mit Windows im Hintergrund starten
 en.RemoveData=Also delete your settings, profiles and battery history?
 pt.RemoveData=Apagar também suas configurações, perfis e histórico de bateria?
+es.RemoveData=¿Eliminar también tus ajustes, perfiles e historial de batería?
+de.RemoveData=Auch Ihre Einstellungen, Profile und den Akkuverlauf löschen?
 en.StillRunning=%1 could not be closed. Quit it from its tray icon and try again.
 pt.StillRunning=Não foi possível fechar o %1. Saia dele pelo ícone da bandeja e tente de novo.
+es.StillRunning=No se pudo cerrar %1. Ciérralo desde su icono de la bandeja e inténtalo de nuevo.
+de.StillRunning=%1 konnte nicht geschlossen werden. Beenden Sie es über sein Symbol im Infobereich und versuchen Sie es erneut.
 
 en.HelperStays=The service for the lights and fans inside the computer is still installed. To remove it, install {#AppName} again and turn it off in the settings.
 pt.HelperStays=O serviço das luzes e ventoinhas de dentro do computador continua instalado. Para removê-lo, instale o {#AppName} de novo e desligue-o nas configurações.
+es.HelperStays=El servicio de las luces y los ventiladores de dentro del ordenador sigue instalado. Para quitarlo, instala {#AppName} de nuevo y desactívalo en los ajustes.
+de.HelperStays=Der Dienst für Beleuchtung und Lüfter im Computer ist noch installiert. Um ihn zu entfernen, installieren Sie {#AppName} erneut und schalten Sie ihn in den Einstellungen aus.
 
 [Tasks]
 ; Asked once. Later the user decides in the tray menu, and an update does not change that.

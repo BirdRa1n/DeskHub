@@ -30,8 +30,8 @@ use gpui::{
     WindowAppearance, WindowControlArea, actions, div, point, prelude::*, px,
 };
 use hub_core::{
-    AlertRule, Design, DeviceKind, DeviceState, Level, Palette, Sample, Snapshot,
-    branding::APP_NAME,
+    AlertRule, Design, DeviceKind, DeviceState, Level, Palette, Sample, Settings, Snapshot,
+    branding::APP_NAME, say,
 };
 use hub_ipc::{Request, Response};
 use jiff::Zoned;
@@ -213,15 +213,16 @@ impl Main {
                 let reply = cx.background_executor().spawn(async move { hub_ipc::call(&request) });
                 let agent = match reply.await {
                     Ok(Response::Snapshot { revision, .. }) if after == Some(revision) => continue,
-                    Ok(Response::Snapshot { revision, snapshot }) => {
+                    Ok(Response::Snapshot { revision, mut snapshot }) => {
                         after = Some(revision);
+                        wording::receive(&mut snapshot);
                         Agent::Connected(snapshot)
                     }
                     Ok(Response::Error(error)) => Agent::Failed(error.into()),
-                    Ok(other) => Agent::Failed(format!("Unexpected answer: {other:?}").into()),
+                    Ok(other) => Agent::Failed(say!(["Unexpected answer: {other:?}", "Resposta inesperada: {other:?}", "Respuesta inesperada: {other:?}", "Unerwartete Antwort: {other:?}"]).into()),
                     Err(error) => {
                         eprintln!("{error:#}");
-                        let hint = format!("Start {APP_NAME} again. This window reconnects alone.");
+                        let hint = say!(["Start {APP_NAME} again. This window reconnects alone.", "Inicie o {APP_NAME} de novo. Esta janela se reconecta sozinha.", "Inicia {APP_NAME} de nuevo. Esta ventana se reconecta sola.", "Starten Sie {APP_NAME} erneut. Dieses Fenster verbindet sich von selbst wieder."]);
                         Agent::Failed(hint.into())
                     }
                 };
@@ -294,6 +295,7 @@ impl Main {
         }
         self.lights.reset();
         self.desk.reset();
+        self.settings.languages = None;
         self.cursor = None;
         self.load_history(cx);
         cx.notify();
@@ -339,19 +341,44 @@ impl Main {
         let on_settings = self.page == Page::Settings;
         let on_fans = self.page == Page::Fans;
         let on_dashboard = current.is_none() && !on_desk && !on_fans && !on_settings;
-        let dashboard = item("nav".into(), "Dashboard".into(), "dashboard.svg", on_dashboard)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.show(Page::Dashboard, cx);
-            }));
-        let desk = item("nav-desk".into(), "Desk".into(), "desk.svg", on_desk)
-            .on_click(cx.listener(|this, _, _, cx| this.show(Page::Desk, cx)));
-        let fans = item("nav-fans".into(), "Fans".into(), "fan.svg", on_fans)
-            .on_click(cx.listener(|this, _, _, cx| this.show(Page::Fans, cx)));
-        let settings = item("nav-settings".into(), "Settings".into(), "settings.svg", on_settings)
-            .when(self.has_update(), |s| {
-                s.child(div().flex_none().text_size(px(13.)).child("Update"))
-            })
-            .on_click(cx.listener(|this, _, _, cx| this.show(Page::Settings, cx)));
+        let dashboard = item(
+            "nav".into(),
+            say!("Dashboard", "Visão geral", "Resumen", "Übersicht").into(),
+            "dashboard.svg",
+            on_dashboard,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.show(Page::Dashboard, cx);
+        }));
+        let desk = item(
+            "nav-desk".into(),
+            say!("Desk", "Mesa", "Escritorio", "Schreibtisch").into(),
+            "desk.svg",
+            on_desk,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.show(Page::Desk, cx)));
+        let fans = item(
+            "nav-fans".into(),
+            say!("Fans", "Ventoinhas", "Ventiladores", "Lüfter").into(),
+            "fan.svg",
+            on_fans,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.show(Page::Fans, cx)));
+        let settings = item(
+            "nav-settings".into(),
+            say!("Settings", "Configurações", "Ajustes", "Einstellungen").into(),
+            "settings.svg",
+            on_settings,
+        )
+        .when(self.has_update(), |s| {
+            s.child(div().flex_none().text_size(px(13.)).child(say!(
+                "Update",
+                "Atualizar",
+                "Actualizar",
+                "Update"
+            )))
+        })
+        .on_click(cx.listener(|this, _, _, cx| this.show(Page::Settings, cx)));
         let mut devices = Vec::new();
         for device in self.devices() {
             let id = device.id.clone();
@@ -431,7 +458,7 @@ impl Main {
                                 .line_height(px(16.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.text_muted)
-                                .child("Devices"),
+                                .child(say!("Devices", "Dispositivos", "Dispositivos", "Geräte")),
                         )
                     })
                     .children(devices),
@@ -458,7 +485,21 @@ impl Main {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let open = self.sidebar.value();
-        let label = if self.sidebar.end() == 1. { "Hide sidebar" } else { "Show sidebar" };
+        let label = if self.sidebar.end() == 1. {
+            say!(
+                "Hide sidebar",
+                "Ocultar barra lateral",
+                "Ocultar barra lateral",
+                "Seitenleiste ausblenden"
+            )
+        } else {
+            say!(
+                "Show sidebar",
+                "Mostrar barra lateral",
+                "Mostrar barra lateral",
+                "Seitenleiste einblenden"
+            )
+        };
         let ground = match open {
             0. => theme.background,
             1. => theme.sidebar,
@@ -510,7 +551,16 @@ impl Main {
             };
             rows.push(self.device_row(device, &now, rows.is_empty(), theme, cx));
         }
-        let titles = ["Also needs attention", "Batteries", "Plugged in"];
+        let titles = [
+            say!(
+                "Also needs attention",
+                "Também precisam de atenção",
+                "También necesitan atención",
+                "Braucht ebenfalls Aufmerksamkeit"
+            ),
+            say!("Batteries", "Baterias", "Baterías", "Akkus"),
+            say!("Plugged in", "Conectado", "Conectado", "Angeschlossen"),
+        ];
         div()
             .flex()
             .flex_col()
@@ -734,37 +784,54 @@ impl Main {
     fn title(&self, theme: Theme, cx: &mut Context<Self>) -> Option<Div> {
         let Agent::Connected(snapshot) = &self.agent else { return None };
         Some(match &self.page {
-            Page::Settings => page_title("Settings"),
-            Page::Fans => page_title("Fans").children(self.fans_state(theme)),
+            Page::Settings => {
+                page_title(say!("Settings", "Configurações", "Ajustes", "Einstellungen"))
+            }
+            Page::Fans => page_title(say!("Fans", "Ventoinhas", "Ventiladores", "Lüfter"))
+                .children(self.fans_state(theme)),
             _ if let Some(device) = self.opened() => self.device_title(device, theme, cx),
-            Page::Desk => page_title("Desk"),
+            Page::Desk => page_title(say!("Desk", "Mesa", "Escritorio", "Schreibtisch")),
             _ if snapshot.error.is_some() || snapshot.devices.is_empty() => return None,
-            _ => page_title("Dashboard").child(aside(self.read_all(theme, cx))),
+            _ => page_title(say!("Dashboard", "Visão geral", "Resumen", "Übersicht"))
+                .child(aside(self.read_all(theme, cx))),
         })
     }
 
     fn read_all(&self, theme: Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        control("read-all", "Read all now".into(), theme)
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(8.))
-            .h(px(32.))
-            .px(px(14.))
-            .rounded(px(16.))
-            .border_color(theme.border)
-            .bg(theme.surface)
-            .child(touch(true, 16., theme))
-            .child(icon("bolt.svg", 16., theme.quiet_accent))
-            .child("Read all now")
-            .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx)))
+        control(
+            "read-all",
+            say!("Read all now", "Ler tudo agora", "Leer todo ahora", "Alle jetzt lesen").into(),
+            theme,
+        )
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(8.))
+        .h(px(32.))
+        .px(px(14.))
+        .rounded(px(16.))
+        .border_color(theme.border)
+        .bg(theme.surface)
+        .child(touch(true, 16., theme))
+        .child(icon("bolt.svg", 16., theme.quiet_accent))
+        .child(say!("Read all now", "Ler tudo agora", "Leer todo ahora", "Alle jetzt lesen"))
+        .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx)))
     }
 
     fn content(&self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let snapshot = match &self.agent {
             Agent::Connecting => return div(),
             Agent::Failed(hint) => {
-                return empty("The background agent is not answering", hint.clone(), theme);
+                return empty(
+                    say!(
+                        "The background agent is not answering",
+                        "O agente em segundo plano não responde",
+                        "El agente en segundo plano no responde",
+                        "Der Hintergrunddienst antwortet nicht"
+                    ),
+                    hint.clone(),
+                    theme,
+                );
             }
             Agent::Connected(snapshot) => snapshot,
         };
@@ -781,14 +848,38 @@ impl Main {
             return self.desk_page(snapshot, theme, cx);
         }
         let search = || {
-            button("search", "Search now", theme)
-                .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx)))
+            button(
+                "search",
+                say!("Search now", "Procurar agora", "Buscar ahora", "Jetzt suchen"),
+                theme,
+            )
+            .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx)))
         };
         if let Some(error) = &snapshot.error {
-            return empty("Devices could not be listed", error.clone(), theme).child(search());
+            return empty(
+                say!(
+                    "Devices could not be listed",
+                    "Não foi possível listar os dispositivos",
+                    "No se pudieron listar los dispositivos",
+                    "Die Geräte konnten nicht aufgelistet werden"
+                ),
+                error.clone(),
+                theme,
+            )
+            .child(search());
         }
         if snapshot.devices.is_empty() {
-            return empty("No devices found", wording::NO_DEVICES, theme).child(search());
+            return empty(
+                say!(
+                    "No devices found",
+                    "Nenhum dispositivo encontrado",
+                    "No se encontraron dispositivos",
+                    "Keine Geräte gefunden"
+                ),
+                wording::no_devices(),
+                theme,
+            )
+            .child(search());
         }
         self.dashboard(snapshot, theme, cx)
     }
@@ -993,13 +1084,21 @@ impl Render for Main {
             .on_mouse_move(cx.listener(Self::drag))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_drag(cx)))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_drag(cx)))
-            .on_action(cx.listener(|_, _: &FocusNext, window, cx| window.focus_next(cx)))
-            .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| window.focus_prev(cx)))
+            .on_action(cx.listener(|this, _: &FocusNext, window, cx| {
+                this.settings.languages = None;
+                window.focus_next(cx);
+            }))
+            .on_action(cx.listener(|this, _: &FocusPrevious, window, cx| {
+                this.settings.languages = None;
+                window.focus_prev(cx);
+            }))
             .on_action(cx.listener(|this, _: &Back, window, cx| {
                 if this.guide_step().is_some() {
                     this.turn_guide(-1, cx);
                 } else if this.desk.name.is_some() {
                     this.stop_naming(window, cx);
+                } else if this.settings.languages.take().is_some() {
+                    cx.notify();
                 } else {
                     this.show(Page::Dashboard, cx);
                 }
@@ -1022,6 +1121,8 @@ fn main() {
             KeyBinding::new("shift-tab", FocusPrevious, None),
             KeyBinding::new("escape", Back, None),
         ]);
+        // Until the agent tells the choice of the user.
+        wording::follow(&Settings::default());
         windows::start(cx);
     });
 }

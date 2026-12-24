@@ -15,7 +15,7 @@ use hub_ipc::{Request, Response, window::*};
 
 use crate::motion;
 use crate::tray_panel::{self, TrayPanel, corner, height_for, with_room};
-use crate::{HIDDEN_TITLE_BAR, LIGHTS, LIGHTS_TOP, MAC, Main, Page};
+use crate::{HIDDEN_TITLE_BAR, LIGHTS, LIGHTS_TOP, MAC, Main, Page, wording};
 
 /// A click on the tray icon first takes the focus from an open panel, which closes it. The same
 /// click must not open it again, so the process also stays this long.
@@ -151,7 +151,8 @@ fn toggle_panel(cx: &mut App) {
             return;
         }
         let opened = match reply {
-            Ok(Response::Snapshot { revision, snapshot }) => {
+            Ok(Response::Snapshot { revision, mut snapshot }) => {
+                wording::receive(&mut snapshot);
                 cx.update(|cx| open_panel(revision, snapshot, cx)).await
             }
             other => Err(anyhow::anyhow!("no answer from the agent: {other:?}")),

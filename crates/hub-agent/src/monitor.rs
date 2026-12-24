@@ -11,7 +11,7 @@ use anyhow::Result;
 use hub_core::{
     AlertRule, Borrowed, BorrowedState, Bus, DeviceKind, DeviceState, FanMode, FanReport, FanRule,
     HelperState, HidInfo, Lighting, Lights, Link, Part, Path, Place, Rgb, Sample, Settings,
-    Snapshot, Status, Update,
+    Snapshot, Status, Update, say,
 };
 use hub_drivers::{Driver, Found, catalog, driver_for, fallback, has_own_lights, light_driver_for};
 use hub_transport::{HidApiTransport, HidDevice, HidTransport};
@@ -273,7 +273,13 @@ impl Monitor {
     pub fn set_lighting(&self, id: String, lighting: Option<Lighting>) -> Result<(), String> {
         let store = &mut self.shared.0.lock().unwrap().store;
         if store.desk().shared.is_some() {
-            return Err("One effect for all devices is on. Turn it off first.".into());
+            return Err(say!(
+                "One effect for all devices is on. Turn it off first.",
+                "Um efeito para todos os dispositivos está ligado. Desligue-o primeiro.",
+                "Hay un efecto activo para todos los dispositivos. Desactívalo primero.",
+                "Ein Effekt für alle Geräte ist aktiv. Schalten Sie ihn zuerst aus."
+            )
+            .into());
         }
         store.set_lighting(id.clone(), lighting);
         self.command(Command::Changed(id));

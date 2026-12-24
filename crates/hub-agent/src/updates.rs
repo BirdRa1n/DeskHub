@@ -7,9 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
-use hub_core::branding::APP_NAME;
-use hub_core::{NewVersion, Update, UpdateStep};
+use anyhow::{Context, Result, anyhow};
+use hub_core::{NewVersion, Update, UpdateStep, branding::APP_NAME, say};
 use hub_update::{Refused, Release, Version};
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +23,7 @@ const FIRST: u64 = 30;
 /// How often to see whether the window was closed, when an update waits for that.
 const WAIT: u64 = 600;
 const MEMORY: &str = "update.json";
+const FAILED: &str = "the last try to install it did not work";
 
 enum Event {
     Look,
@@ -85,6 +85,8 @@ struct Worker {
     memory: Memory,
     found: Option<Release>,
     shown: Update,
+    /// What `shown` tells about, for when the language changes.
+    problem: Option<anyhow::Error>,
     /// When to look next. Unix time.
     due: u64,
 }
@@ -97,7 +99,7 @@ impl Worker {
         monitor.set_update(shown.clone());
         let current = env!("CARGO_PKG_VERSION").parse()?;
         let due = unix_now() + FIRST;
-        Ok(Self { monitor, app, data, current, memory, found: None, shown, due })
+        Ok(Self { monitor, app, data, current, memory, found: None, shown, problem: None, due })
     }
 
     fn run(&mut self, inbox: &Receiver<Event>) {
@@ -120,6 +122,11 @@ impl Worker {
                 Ok(Event::Look) => self.look(false),
                 Ok(Event::Install) => self.install(true),
                 Ok(Event::Wake) | Err(RecvTimeoutError::Timeout) => {
+                    let error = self.problem.as_ref().map(explain);
+                    if error != self.shown.error {
+                        self.shown.error = error;
+                        self.monitor.set_update(self.shown.clone());
+                    }
                     // Read again, because the wait can have been long.
                     let settings = self.monitor.settings();
                     if !settings.update_search {
@@ -145,8 +152,9 @@ impl Worker {
         self.found.as_ref().filter(|release| tried != Some(&*release.version.to_string()))
     }
 
-    fn show(&mut self, step: UpdateStep, error: Option<String>) {
-        (self.shown.step, self.shown.error) = (step, error);
+    fn show(&mut self, step: UpdateStep, problem: Option<anyhow::Error>) {
+        (self.shown.step, self.shown.error) = (step, problem.as_ref().map(explain));
+        self.problem = problem;
         self.monitor.set_update(self.shown.clone());
     }
 
@@ -168,11 +176,11 @@ impl Worker {
                 });
                 self.found = found;
                 let failed = self.found.is_some() && self.untried().is_none();
-                failed.then(|| "The last try to install it did not work.".to_owned())
+                failed.then(|| anyhow!(FAILED))
             }
             Err(error) => {
                 eprintln!("updates: {error:#}");
-                Some(explain(&error))
+                Some(error)
             }
         };
         self.show(UpdateStep::Idle, error);
@@ -189,8 +197,25 @@ impl Worker {
         };
         let version = Some(release.version.to_string());
         if settings.notify && self.memory.told != version {
-            let title = format!("{APP_NAME} {} is available", release.version);
-            shell::notify(&title, "The settings show what is new and install it.", false);
+            let title = say!(
+                [
+                    "{APP_NAME} {} is available",
+                    "{APP_NAME} {} está disponível",
+                    "{APP_NAME} {} está disponible",
+                    "{APP_NAME} {} ist verfügbar"
+                ],
+                release.version
+            );
+            shell::notify(
+                &title,
+                say!(
+                    "The settings show what is new and install it.",
+                    "As configurações mostram as novidades e fazem a instalação.",
+                    "Los ajustes muestran las novedades y la instalan.",
+                    "Die Einstellungen zeigen, was neu ist, und installieren es."
+                ),
+                false,
+            );
             self.memory.told = version;
             self.remember();
         }
@@ -206,7 +231,7 @@ impl Worker {
                 self.due = unix_now() + HOUR;
                 (self.found, self.shown.found) = (None, None);
             }
-            self.show(UpdateStep::Idle, Some(explain(&error)));
+            self.show(UpdateStep::Idle, Some(error));
         }
     }
 
@@ -258,10 +283,64 @@ fn pause<T>(result: &Result<T>) -> u64 {
 /// For the user. The exact error goes to the console.
 fn explain(error: &anyhow::Error) -> String {
     match error.downcast_ref::<Refused>().map(|refused| refused.status) {
-        Some(404) => "There is no published version yet.".into(),
-        Some(403 | 429) => "The server has too many requests now. Try again later.".into(),
+        Some(404) => say!(
+            "There is no published version yet.",
+            "Ainda não há uma versão publicada.",
+            "Aún no hay una versión publicada.",
+            "Es gibt noch keine veröffentlichte Version."
+        )
+        .into(),
+        Some(403 | 429) => say!(
+            "The server has too many requests now. Try again later.",
+            "O servidor tem pedidos demais agora. Tente mais tarde.",
+            "El servidor tiene demasiadas solicitudes ahora. Inténtalo más tarde.",
+            "Der Server hat gerade zu viele Anfragen. Versuchen Sie es später erneut."
+        )
+        .into(),
+        _ => sentence(&error.to_string()),
+    }
+}
+
+/// What the user can do something about is translated. The rest is for a report.
+fn sentence(text: &str) -> String {
+    if let Some(code) = text.strip_prefix("no connection") {
+        return say!([
+            "No connection{code}.",
+            "Sem conexão{code}.",
+            "Sin conexión{code}.",
+            "Keine Verbindung{code}."
+        ]);
+    }
+    match text {
+        FAILED => say!(
+            "The last try to install it did not work.",
+            "A última tentativa de instalação não funcionou.",
+            "El último intento de instalarla no funcionó.",
+            "Der letzte Installationsversuch hat nicht funktioniert."
+        )
+        .into(),
+        "the update cannot be saved" => say!(
+            "The update cannot be saved.",
+            "A atualização não pode ser salva.",
+            "No se puede guardar la actualización.",
+            "Das Update kann nicht gespeichert werden."
+        )
+        .into(),
+        "the download is incomplete" => say!(
+            "The download is incomplete.",
+            "O download está incompleto.",
+            "La descarga está incompleta.",
+            "Der Download ist unvollständig."
+        )
+        .into(),
+        "the installer cannot start" => say!(
+            "The installer cannot start.",
+            "O instalador não pode ser iniciado.",
+            "No se puede iniciar el instalador.",
+            "Das Installationsprogramm kann nicht gestartet werden."
+        )
+        .into(),
         _ => {
-            let text = error.to_string();
             let mut rest = text.chars();
             let first = rest.next().into_iter().flat_map(char::to_uppercase);
             first.chain(rest).chain(['.']).collect()
@@ -271,6 +350,8 @@ fn explain(error: &anyhow::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+    use hub_core::Language;
+
     use super::*;
 
     fn refused(status: u32, retry_after: Option<u64>) -> Result<()> {
@@ -291,5 +372,10 @@ mod tests {
         assert_eq!(explain(&anyhow::anyhow!("no connection (code 5)")), "No connection (code 5).");
         assert!(explain(&refused(429, None).unwrap_err()).contains("too many"));
         assert!(explain(&refused(404, None).unwrap_err()).contains("no published version"));
+        Language::German.during(|| {
+            let said = explain(&anyhow!("no connection (code 5)"));
+            assert_eq!(said, "Keine Verbindung (code 5).");
+            assert!(explain(&anyhow!(FAILED)).starts_with("Der letzte"));
+        });
     }
 }

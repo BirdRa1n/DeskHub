@@ -127,7 +127,7 @@ impl LightDriver for Dareu {
     }
 
     fn rivals(&self) -> &'static [(&'static str, &'static str)] {
-        &[("OemDrv", "the DAREU mouse driver")]
+        &[("OemDrv", "DAREU Driver")]
     }
 
     fn open(&self, transport: &dyn HidTransport, info: &HidInfo) -> Result<Box<dyn Light>> {

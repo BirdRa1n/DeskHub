@@ -4,7 +4,7 @@ use gpui::{
     AnyElement, Context, Div, FontWeight, SharedString, Stateful, TextRun, Transformation, Window,
     div, percentage, prelude::*, px,
 };
-use hub_core::{Design, DeviceState, Lighting, Lights, Snapshot, branding::APP_NAME};
+use hub_core::{Design, DeviceState, Lighting, Lights, Snapshot, branding::APP_NAME, say};
 use jiff::Zoned;
 
 use crate::device_page::{life_rows, percent_text};
@@ -191,11 +191,32 @@ impl Main {
 
     fn top_bar(&self, window: &Window, theme: Theme, cx: &mut Context<Self>) -> Div {
         let on_devices = matches!(self.page, Page::Dashboard | Page::Device(_));
-        let settings = if self.has_update() { "Settings, update" } else { "Settings" };
+        let settings = if self.has_update() {
+            say!(
+                "Settings, update",
+                "Configurações, atualização",
+                "Ajustes, actualización",
+                "Einstellungen, Update"
+            )
+        } else {
+            say!("Settings", "Configurações", "Ajustes", "Einstellungen")
+        };
         let pages = [
-            ("Devices", Page::Dashboard, on_devices),
-            ("Desk", Page::Desk, self.page == Page::Desk),
-            ("Fans", Page::Fans, self.page == Page::Fans),
+            (
+                say!("Devices", "Dispositivos", "Dispositivos", "Geräte"),
+                Page::Dashboard,
+                on_devices,
+            ),
+            (
+                say!("Desk", "Mesa", "Escritorio", "Schreibtisch"),
+                Page::Desk,
+                self.page == Page::Desk,
+            ),
+            (
+                say!("Fans", "Ventoinhas", "Ventiladores", "Lüfter"),
+                Page::Fans,
+                self.page == Page::Fans,
+            ),
             (settings, Page::Settings, self.page == Page::Settings),
         ];
         let spot = Spot::default();
@@ -249,14 +270,23 @@ impl Main {
         let snapshot = match &self.agent {
             Agent::Connecting => return div(),
             Agent::Failed(hint) => {
-                return statement("The background agent is not answering", hint.clone(), theme);
+                return statement(
+                    say!(
+                        "The background agent is not answering",
+                        "O agente em segundo plano não responde",
+                        "El agente en segundo plano no responde",
+                        "Der Hintergrunddienst antwortet nicht"
+                    ),
+                    hint.clone(),
+                    theme,
+                );
             }
             Agent::Connected(snapshot) => snapshot,
         };
         match &self.page {
             Page::Settings => {
                 let body = self.settings_page(snapshot, theme, cx);
-                let title = "Settings".into();
+                let title = say!("Settings", "Configurações", "Ajustes", "Einstellungen").into();
                 return self.scene(Scene { title, beside: None, body, film: None }, window, theme);
             }
             Page::Fans => return self.scene(self.fan_scene(theme, cx), window, theme),
@@ -264,8 +294,22 @@ impl Main {
                 return match self.desk_scene(snapshot, theme, cx) {
                     Some(scene) => self.scene(scene, window, theme),
                     None => {
-                        let hint = "Devices whose lights this app can control appear here.";
-                        statement("No lights to place", hint, theme)
+                        let hint = say!(
+                            "Devices whose lights this app can control appear here.",
+                            "Os dispositivos com luzes que este app controla aparecem aqui.",
+                            "Aquí aparecen los dispositivos cuyas luces puede controlar esta aplicación.",
+                            "Hier erscheinen Geräte, deren Beleuchtung diese App steuern kann."
+                        );
+                        statement(
+                            say!(
+                                "No lights to place",
+                                "Nenhuma luz para posicionar",
+                                "No hay luces que colocar",
+                                "Keine Beleuchtung zum Anordnen"
+                            ),
+                            hint,
+                            theme,
+                        )
                     }
                 };
             }
@@ -274,11 +318,33 @@ impl Main {
         if let Some(device) = self.opened() {
             return self.scene(self.device_scene(device, snapshot, theme, cx), window, theme);
         }
-        let search = button("search", "Search now", theme)
-            .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx)));
+        let search = button(
+            "search",
+            say!("Search now", "Procurar agora", "Buscar ahora", "Jetzt suchen"),
+            theme,
+        )
+        .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx)));
         match &snapshot.error {
-            Some(error) => statement("Devices could not be listed", error.clone(), theme),
-            None => statement("No devices found", wording::NO_DEVICES, theme),
+            Some(error) => statement(
+                say!(
+                    "Devices could not be listed",
+                    "Não foi possível listar os dispositivos",
+                    "No se pudieron listar los dispositivos",
+                    "Die Geräte konnten nicht aufgelistet werden"
+                ),
+                error.clone(),
+                theme,
+            ),
+            None => statement(
+                say!(
+                    "No devices found",
+                    "Nenhum dispositivo encontrado",
+                    "No se encontraron dispositivos",
+                    "Keine Geräte gefunden"
+                ),
+                wording::no_devices(),
+                theme,
+            ),
         }
         .child(div().flex().mt(px(20.)).child(search))
     }
@@ -519,8 +585,30 @@ impl Main {
                     }
                 }))
         };
-        let steps = (cells.len() > 1)
-            .then(|| [step("back", "Previous device", -1), step("forth", "Next device", 1)]);
+        let steps = (cells.len() > 1).then(|| {
+            [
+                step(
+                    "back",
+                    say!(
+                        "Previous device",
+                        "Dispositivo anterior",
+                        "Dispositivo anterior",
+                        "Vorheriges Gerät"
+                    ),
+                    -1,
+                ),
+                step(
+                    "forth",
+                    say!(
+                        "Next device",
+                        "Próximo dispositivo",
+                        "Dispositivo siguiente",
+                        "Nächstes Gerät"
+                    ),
+                    1,
+                ),
+            ]
+        });
         self.film(cells, Some((current.to_owned(), spot)), steps, theme)
     }
 
@@ -553,9 +641,13 @@ impl Main {
                     column.child(Self::follows_desk(cx).draw(theme))
                 } else {
                     let available = |effect| is_available(effect, device, lights);
-                    let alone = option("Leave alone", lighting.is_none(), theme)
-                        .px(px(0.))
-                        .on_click(cx.listener(|this, _, _, cx| this.set_lighting(None, cx)));
+                    let alone = option(
+                        say!("Leave alone", "Não controlar", "No controlar", "Nicht steuern"),
+                        lighting.is_none(),
+                        theme,
+                    )
+                    .px(px(0.))
+                    .on_click(cx.listener(|this, _, _, cx| this.set_lighting(None, cx)));
                     let effects = self.effect_choices(lighting, available, theme, cx);
                     // The last one leaves the lights alone.
                     let at = lighting.map_or(Some(effects.len()), |l| effect_index(l.effect));
@@ -574,9 +666,33 @@ impl Main {
                 let [slider, notify, once] = self.alert_controls(device, theme, cx);
                 let value = percent_text(self.rule(device).percent);
                 let alerts = [
-                    div().py(px(14.)).child(column_row("Alert at", slider, value)),
-                    settings_row("Show a notification", None, theme).child(notify),
-                    settings_row("Alert once per discharge", None, theme).child(once),
+                    div().py(px(14.)).child(column_row(
+                        say!("Alert at", "Avisar em", "Avisar al", "Warnung"),
+                        slider,
+                        value,
+                    )),
+                    settings_row(
+                        say!(
+                            "Show a notification",
+                            "Mostrar uma notificação",
+                            "Mostrar una notificación",
+                            "Benachrichtigung anzeigen"
+                        ),
+                        None,
+                        theme,
+                    )
+                    .child(notify),
+                    settings_row(
+                        say!(
+                            "Alert once per discharge",
+                            "Avisar uma vez por descarga",
+                            "Avisar una vez por descarga",
+                            "Einmal pro Entladung warnen"
+                        ),
+                        None,
+                        theme,
+                    )
+                    .child(once),
                 ];
                 let alerts = alerts.into_iter().map(IntoElement::into_any_element);
                 let rows = life_rows(device, &now, theme).into_iter().chain(alerts);

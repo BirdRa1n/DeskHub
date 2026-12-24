@@ -51,6 +51,7 @@ A wrong command can break a device for good. These rules come before any feature
 - Keep it small: no abstraction, option or dependency before it is needed. Comments say why, not what.
 - The agent stays idle when nothing happens: no polling where the system can notify, and no thread that wakes up without work. [docs/measurements.md](docs/measurements.md) has the targets.
 - The app itself never needs administrator rights. Only the helper has them.
+- A text that the user sees is written with `say!`, in all four languages.
 - Every `unsafe` block has a `SAFETY` comment.
 - Raise `VERSION` in `hub-ipc` when a message changes in a way that an older process does not understand. The installed helper then has to be updated too.
 - A new saved file also goes into `DeleteData` in `installer/hub.iss` and into "Stored data" in the architecture. A new program goes into `[Files]` there.
