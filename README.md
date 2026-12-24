@@ -1,8 +1,15 @@
 # DeskHub
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+  <img src="docs/assets/banner-light.svg" alt="DeskHub: batteries, lights and fans of your desk, from one small process. A wave of light crosses a keyboard." width="100%">
+</picture>
+
 A peripheral hub written in Rust: battery levels, RGB and fans. The resident process is separate from the window, so it stays light in the background.
 
 **Status:** phase 3, fans. There is no usable release yet. The window shows the battery and controls the lights of the devices listed in [`docs/protocols`](docs/protocols/README.md). It reads temperatures and fans on Windows; which fans it can control is in [`fans.md`](docs/protocols/fans.md). See the [architecture and roadmap](docs/architecture.md).
+
+**Documentation:** the folder [`docs`](docs) is a site for users and contributors, with a list of devices to search. Open `docs/index.html` in a browser after you cloned the repository.
 
 ## Build
 

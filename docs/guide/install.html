@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install | DeskHub</title>
+<meta name="description" content="What DeskHub needs, how to build the installer, the first start, and how to remove it.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/palettes.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<script src="../assets/art.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="../index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Install</h1>
+<p>There is no published version yet, so for now you build it. That takes one command and some minutes.</p>
+</div>
+<div class="head-art" data-art="lighting"></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<div class="note warn" data-icon="warning">
+<p><strong>No release is published yet.</strong> When there is one, its installer will be on the <a href="https://github.com/BirdRa1n/DeskHub/releases">releases page</a>, and installed copies will update themselves.</p>
+</div>
+
+<h2 id="need">What you need</h2>
+<div class="table"><table>
+<thead><tr><th>System</th><th>What works</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Windows 10 or 11, 64 bit</td><td>All features</td><td>From version 1903 (build 18362) on. The new design of the window was not tried there yet</td></tr>
+<tr><td>Linux</td><td>Builds, passes the tests</td><td>No tray icon, no helper, no installer. Planned for a later phase</td></tr>
+<tr><td>macOS</td><td>Builds, passes the tests</td><td>The window was tried with made-up devices. No app bundle yet</td></tr>
+</tbody>
+</table></div>
+<p>DeskHub itself never needs administrator rights. Only the optional <a href="#helper">helper</a> does, and Windows asks you for it.</p>
+
+<h2 id="build">Build the Windows installer</h2>
+<ol class="steps">
+<li><p><strong>Install the tools.</strong> You need <a href="https://rustup.rs">Rust</a> 1.92 or newer, the MSVC build tools for C++ with the Windows SDK, and <a href="https://jrsoftware.org/isinfo.php">Inno Setup 6</a>.</p></li>
+<li><p><strong>Get the source.</strong></p>
+<pre>git clone https://github.com/BirdRa1n/DeskHub.git</pre></li>
+<li><p><strong>Build the installer,</strong> from the folder of the project. The first build takes minutes, because three parts are C++ of other projects.</p>
+<pre>powershell -ExecutionPolicy Bypass -File scripts\installer.ps1</pre></li>
+<li><p><strong>Start it.</strong> It is in <code>target\installer</code>, and its name ends in <code>-setup.exe</code>.</p></li>
+</ol>
+<div class="note" data-icon="warning">
+<p>The installer has no Windows code signature. SmartScreen can warn about a copy that came through a browser.</p>
+</div>
+<p>To run DeskHub without installing it, see <a href="../contribute/build.html">Build and test</a>.</p>
+
+<h2 id="installer">What the installer does</h2>
+<ul>
+<li>It installs for your user only, in <code>%LOCALAPPDATA%\Programs\DeskHub</code>.</li>
+<li>It asks whether DeskHub starts with Windows. You can change that later in the settings or in the menu of the tray icon. An update does not change your choice.</li>
+<li>It can make an icon on the desktop. That is off by default.</li>
+<li>It speaks English and Brazilian Portuguese. The app itself is in English.</li>
+</ul>
+
+<h2 id="first-start">The first start</h2>
+<ol class="steps">
+<li><p><strong>Open DeskHub</strong> from the start menu. The window opens with a short guide, and an icon appears beside the clock.</p></li>
+<li><p><strong>Connect your devices.</strong> Plug in the receiver, turn on Bluetooth or use the cable. The guide shows each one as it is found.</p></li>
+<li><p><strong>Choose a look.</strong> Pick a <a href="appearance.html">design and its colors</a>. The window changes along with your choice.</p></li>
+<li><p><strong>Choose what happens every day:</strong> the start with the system, the tray panel, notifications, updates and the service for the inside of the computer.</p></li>
+</ol>
+<p>Each choice counts at once, and all of them are in the settings later. <strong>Skip</strong> leaves the guide and keeps what you chose. If you close the window before the end, the guide comes back at the next start.</p>
+<p>When you are done, close the window. DeskHub goes on in the background and still sends alerts.</p>
+<p>To bring the window back, use the icon beside the clock or open DeskHub again. To end DeskHub, choose <strong>Quit</strong> in the menu of the icon. Your lights and choices are kept, and fans go back to the computer.</p>
+<p>A device that is missing may be under <strong>Unknown devices</strong> in the settings. <a href="troubleshooting.html">Troubleshooting</a> says why.</p>
+
+<h2 id="helper">Turn on the helper</h2>
+<p>Fans, memory modules and graphics cards are behind parts of the computer that Windows only opens to administrators. A small service, the helper, reaches them. It is off until you turn it on.</p>
+<ol class="steps">
+<li><p>Open <strong>Settings</strong> and find <strong>Inside the computer</strong>.</p></li>
+<li><p>Turn on <strong>Lights and fans inside the computer</strong>. Windows asks for your permission once.</p></li>
+<li><p>For memory modules, motherboard fans and the temperature of the processor, also install the <a href="https://pawnio.eu">PawnIO</a> driver. NVIDIA graphics cards do not need it.</p></li>
+</ol>
+<p>The helper copies itself to <code>Program Files</code>, because a service with all rights must not run from a folder that other programs can write to. It starts when it is needed and ends after 5 minutes without a request, unless it controls a fan.</p>
+
+<h2 id="remove">Remove DeskHub</h2>
+<p>Use <strong>Installed apps</strong> in the settings of Windows. The uninstaller:</p>
+<ul>
+<li>removes the helper too, for which Windows asks for an administrator;</li>
+<li>asks whether to delete your settings, profiles and battery history, and keeps them unless you say yes.</li>
+</ul>
+<p>PawnIO is a program of its own. Remove it separately if nothing else uses it.</p>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fans | DeskHub</title>
+<meta name="description" content="Fixed speeds and curves for fans, which hardware works, and what the helper does when something fails.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/palettes.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<script src="../assets/art.js" defer></script>
+<script src="../assets/diagrams.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="../index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Fans</h1>
+<p>You choose the speed. The helper keeps the computer cool, whatever you choose.</p>
+</div>
+<div class="head-art" data-art="graphics"></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<div class="note" data-icon="warning">
+<p>Fans need Windows and the <a href="install.html#helper">helper</a>. Motherboard fans and the temperature of the processor also need <a href="https://pawnio.eu">PawnIO</a>.</p>
+</div>
+
+<h2 id="hardware">Which fans can be controlled</h2>
+<div class="table"><table>
+<thead><tr><th>Hardware</th><th>Read</th><th>Control</th><th>Tried on hardware</th></tr></thead>
+<tbody>
+<tr><td>ASRock B550M Legendary</td><td>Yes</td><td>Yes</td><td><span class="tag yes">One of its fans</span></td></tr>
+<tr><td>Other motherboards with a Nuvoton NCT6779D to NCT6799D chip</td><td>Yes</td><td>No</td><td><span class="tag">No</span></td></tr>
+<tr><td>NVIDIA graphics cards</td><td>Yes</td><td>When the driver gives a range for the speed</td><td><span class="tag">Reading only, RTX 5070</span></td></tr>
+<tr><td>AMD Ryzen and Intel processors</td><td>Temperature</td><td></td><td><span class="tag yes">Ryzen 5 5600X</span></td></tr>
+</tbody>
+</table></div>
+<p>A motherboard is released for control only after somebody tried it. Until then its fans show "Can only be read on this computer".</p>
+
+<h2 id="modes">Three ways to run a fan</h2>
+<dl class="terms">
+<dt>Automatic</dt><dd>The computer decides, as without DeskHub. Every fan starts like this.</dd>
+<dt>Fixed speed</dt><dd>Always the same percentage.</dd>
+<dt>Curve</dt><dd>The speed follows a temperature. A curve has 2 to 8 points up to 100 °C, and never slows a fan down as it gets hotter.</dd>
+</dl>
+<figure class="demo" data-demo="curve">
+<figcaption>The curve that DeskHub starts with. Drag a point, or focus it and use the arrow keys. Heat the processor to 90 °C, and then cool it down slowly.</figcaption>
+</figure>
+<p>A fan slows down only after it got 3 °C cooler. Without that it would go up and down all the time.</p>
+<div class="note warn" data-icon="warning">
+<p>Leave the pump of a water cooler on automatic.</p>
+</div>
+
+<h2 id="limits">Limits that always count</h2>
+<ul>
+<li>A fan never runs slower than 30%, or than its graphics card allows.</li>
+<li>From 90 °C in the processor or 85 °C in the graphics card, every controlled fan runs at full speed. That ends when it is 5 °C cooler.</li>
+</ul>
+
+<h2 id="failures">When something fails</h2>
+<p>The helper follows the curve itself, every 2 seconds. It gives a fan back to the BIOS or the driver as soon as it cannot be sure.</p>
+<figure class="demo" data-demo="faults">
+<figcaption>Who decides the speed, second by second. The times come from the code; the moment of each failure is an example.</figcaption>
+</figure>
+<div class="table"><table>
+<thead><tr><th>What happens</th><th>What the helper does</th></tr></thead>
+<tbody>
+<tr><td>A temperature is lost, 3 times in a row</td><td>Gives the fan back, and tries again after a minute</td></tr>
+<tr><td>The fan turned and then stands still, 3 times in a row</td><td>Gives it back until you choose again</td></tr>
+<tr><td>Another program changes the fan</td><td>Leaves it alone until you choose again</td></tr>
+<tr><td>The agent says nothing for 30 seconds</td><td>Gives all fans back</td></tr>
+<tr><td>The computer is about to sleep</td><td>Gives them back. Your choices return afterwards</td></tr>
+<tr><td>The service stops, or the computer shuts down</td><td>Gives them back first</td></tr>
+<tr><td>The helper crashes or hangs</td><td>Windows starts it again, and it gives the fans back before anything else</td></tr>
+</tbody>
+</table></div>
+<div class="note" data-icon="warning">
+<p>If Windows itself stops, nobody runs the curve. A motherboard fan then keeps its last speed until the computer restarts. The processor still protects itself by slowing down.</p>
+</div>
+
+<h2 id="other-programs">Other fan programs</h2>
+<p>While OpenRGB, SignalRGB, Fan Control, Argus Monitor or SpeedFan runs, DeskHub neither reads nor changes fans, and names the program.</p>
+<p>Tools of graphics card makers are not on that list, because some always run. If one changes a fan, the helper notices and leaves the fan to it.</p>
+
+<h2 id="tried">What was tried</h2>
+<p>All of it on one computer: ASRock B550M Legendary, Ryzen 5 5600X and RTX 5070.</p>
+<ul>
+<li>One fan went from 100% to 70% and back. It slowed from about 1800 to 1430 rpm.</li>
+<li>The same fan followed a curve through the installed service. When the agent was killed, it went back to the BIOS within 30 seconds.</li>
+<li><strong>Not tried:</strong> sleep, a crash of the service, the temperature limit and the fans of graphics cards. Tests with a simulated chip cover the first three.</li>
+</ul>
+<p>The details are in the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/fans.md">notes about fans</a>.</p>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>

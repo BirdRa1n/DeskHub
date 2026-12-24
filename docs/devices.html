@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Devices | DeskHub</title>
+<meta name="description" content="Search all products that DeskHub knows, by name, brand or USB number, with what works and what was tested.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/palettes.css">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+<script src="assets/art.js" defer></script>
+<script src="assets/devices.js" defer></script><script src="assets/table.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Devices</h1>
+<p>Four entries were tried on real hardware. Everything else is experimental, and says so.</p>
+</div>
+<div class="head-art" data-art="keyboard"></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<div class="filters" id="filters"></div>
+<p class="count" id="count" role="status">This table needs JavaScript. The families are also on the page <a href="contribute/drivers.html">Drivers</a>.</p>
+<div class="table devices" id="table" hidden><table>
+<thead><tr><th>Device</th><th>State</th><th>Battery</th><th>Lights</th><th>Fans</th></tr></thead>
+<tbody></tbody>
+</table></div>
+<p><button type="button" class="button" id="more" hidden>Show more</button></p>
+
+<h2 id="tested">What the states mean</h2>
+<dl class="terms">
+<dt>Tried on hardware</dt><dd>Somebody used it with DeskHub. The <a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/README.md">notes of its family</a> say what was tried and on which model.</dd>
+<dt>Experimental</dt><dd>It follows the protocol of a reference project and passes tests with its frames. That does not prove that a real device behaves the same.</dd>
+<dt>Turned on by hand</dt><dd>Only a borrowed controller of OpenRGB knows its lights. Nothing is sent before you turn it on. See <a href="guide/lights.html#openrgb">Lights</a>.</dd>
+</dl>
+
+<h2 id="missing">Your device is not here</h2>
+<ul>
+<li>Many models share the electronics of another brand. Search the USB number too, such as <code>3151:4015</code>. <code>hub-cli list</code> shows it.</li>
+<li>Some protocols are recognized by what the device announces, such as HID++ of Logitech and VIA. Such a device can work without being in this table.</li>
+<li>On Windows, borrowed drivers read the battery of more products than are listed one by one.</li>
+</ul>
+<p>To ask for a device, open an <a href="https://github.com/BirdRa1n/DeskHub/issues">issue on GitHub</a> with its name and USB number.</p>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Messages | DeskHub</title>
+<meta name="description" content="The local protocol between the processes of DeskHub, with every request and answer.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/palettes.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<script src="../assets/art.js" defer></script>
+<script src="../assets/diagrams.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="../index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Messages</h1>
+<p>One small protocol, length first and then JSON, over pipes that never leave the computer.</p>
+</div>
+<div class="head-art"><svg viewBox="0 0 260 150" aria-hidden="true"><g class="art-body"><rect x="6" y="50" width="248" height="50" rx="10"/></g><g class="art-lines"><rect x="6" y="50" width="248" height="50" rx="10"/><path class="draw" pathLength="1" d="M86 50V100"/><path d="M22 75H70M104 66H232M104 84H190"/></g></svg></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<h2 id="frame">A message</h2>
+<figure class="demo" data-demo="wire" data-ipc-version="9">
+<figcaption>Four bytes with the length, lowest first, and then the JSON. The colored bytes are the length.</figcaption>
+</figure>
+<ul>
+<li>A message has at most 1 MiB. Longer ones are refused before they are read.</li>
+<li>The version is outside the body. Two programs of different versions then say so clearly, and do not fail in the middle of a field.</li>
+<li>Each connection carries one request and one answer.</li>
+</ul>
+
+<h2 id="where">Where they connect</h2>
+<div class="table"><table>
+<thead><tr><th>To</th><th>Windows</th><th>Linux and macOS</th><th>Who may connect</th></tr></thead>
+<tbody>
+<tr><td>Agent</td><td>Pipe <code>deskhub-agent-&lt;USERNAME&gt;</code></td><td><code>deskhub-agent.sock</code> in <code>XDG_RUNTIME_DIR</code> or <code>TMPDIR</code></td><td>Your user, and the system itself</td></tr>
+<tr><td>Helper</td><td>Pipe <code>deskhub-helper</code></td><td>There is no helper yet</td><td>Whoever is signed in at this computer. Nobody over the network</td></tr>
+<tr><td>USB lights</td><td colspan="2">Standard input and output</td><td>Only the agent that started it</td></tr>
+<tr><td>Window</td><td colspan="2">Standard input, one word per line</td><td>Only the agent that started it</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="agent">Requests to the agent</h2>
+<div class="table"><table>
+<thead><tr><th>Request</th><th>Fields</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Status</code></td><td></td><td>Version and process id</td></tr>
+<tr><td><code>Snapshot</code></td><td><code>after</code></td><td>Everything a client shows. With the current revision it waits for a change, up to about a minute</td></tr>
+<tr><td><code>Refresh</code></td><td></td><td>Looks for devices and reads them all again</td></tr>
+<tr><td><code>History</code></td><td><code>id</code></td><td>The last 30 days of one device, oldest first</td></tr>
+<tr><td><code>SetAlert</code></td><td><code>id</code>, <code>rule</code></td><td>When a device alerts</td></tr>
+<tr><td><code>SetLighting</code></td><td><code>id</code>, <code>lighting</code></td><td>The lights of one device. <code>null</code> leaves them alone</td></tr>
+<tr><td><code>SetShared</code></td><td><code>lighting</code></td><td>One effect for all devices. <code>null</code> gives them their own back</td></tr>
+<tr><td><code>SetPlace</code></td><td><code>id</code>, <code>place</code></td><td>Where a device is on the desk</td></tr>
+<tr><td><code>SaveProfile</code>, <code>ApplyProfile</code>, <code>DeleteProfile</code></td><td><code>name</code></td><td>Saving replaces a profile with the same name</td></tr>
+<tr><td><code>Fans</code></td><td></td><td>Fans and temperatures. They are read each time, so ask only while someone looks</td></tr>
+<tr><td><code>SetFan</code></td><td><code>id</code>, <code>mode</code></td><td>Automatic, a fixed speed or a curve</td></tr>
+<tr><td><code>SetSettings</code></td><td>all settings</td><td>Notifications, updates, design, colors, tray panel</td></tr>
+<tr><td><code>SetBorrowed</code></td><td><code>products</code>, <code>on</code></td><td>Whether OpenRGB's controllers may open them</td></tr>
+<tr><td><code>Startup</code>, <code>SetStartup</code></td><td><code>on</code></td><td>The start with the session of the user</td></tr>
+<tr><td><code>LookForUpdate</code>, <code>InstallUpdate</code></td><td></td><td>The result of a search comes with the snapshot</td></tr>
+<tr><td><code>OpenWindow</code>, <code>Shutdown</code></td><td></td><td>Opens the window, or ends the agent</td></tr>
+</tbody>
+</table></div>
+<p>The answers are <code>Status</code>, <code>Snapshot</code>, <code>History</code>, <code>Fans</code>, <code>Startup</code>, <code>Ok</code> and <code>Error</code> with a text.</p>
+
+<h2 id="helper">Requests to the helper</h2>
+<p>The helper has all rights, so its protocol is as narrow as it can be. No request has an address, a register or raw bytes.</p>
+<div class="table"><table>
+<thead><tr><th>Request</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Parts</code></td><td>Lists memory modules and graphics cards with lights, and whether PawnIO is installed</td></tr>
+<tr><td><code>Apply</code></td><td>Applies an effect to one of these parts, by its id</td></tr>
+<tr><td><code>Fans</code></td><td>Reads fans and temperatures</td></tr>
+<tr><td><code>Control</code></td><td>All rules for the fans. It holds for 30 seconds, so the agent repeats it every 10</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="usb">Requests to the USB lights</h2>
+<div class="table"><table>
+<thead><tr><th>Request</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Find</code></td><td>The first request, and only once: opens these products. All others stay out of reach</td></tr>
+<tr><td><code>Parts</code></td><td>What was found so far. A sleeping device can come later</td></tr>
+<tr><td><code>Apply</code></td><td>Applies an effect that the device runs itself</td></tr>
+<tr><td><code>Show</code></td><td>One color for each light</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="window">Words to the window</h2>
+<p>The agent starts <code>hub-ui --commands</code> and writes <code>window</code> or <code>panel</code> to it. The window then opens or comes to the front, and the panel opens or closes.</p>
+
+<h2 id="change">Change a message</h2>
+<ol>
+<li>Change the types in <code>crates/hub-ipc/src</code>.</li>
+<li>Raise <code>VERSION</code> if an older program would not understand the new form. The installed helper then has to be updated too, and the window asks for it.</li>
+<li>Update this page. <code>scripts/docs.py --check</code> fails until the version here is the same.</li>
+</ol>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>

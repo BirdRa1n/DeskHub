@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Documentation | DeskHub</title>
+<meta name="description" content="DeskHub shows battery levels and controls lights and fans, from one small process.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/palettes.css">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+<script src="assets/art.js" defer></script>
+<script src="assets/diagrams.js" defer></script>
+</head>
+<body class="home">
+<a class="skip" href="#contents">Skip to the contents</a>
+<main class="main">
+<header class="hero stage">
+<div class="bar"><a class="brand" href="index.html"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#E94429"/><g fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"><path d="M10 8H14A8 8 0 0 1 14 24H10Z" opacity=".45"/><path d="M10 8V24H14A8 8 0 0 0 21.88 17.39" stroke-linecap="round"/></g></svg>DeskHub</a></div>
+<div class="hero-text">
+<h1>Your whole desk in one place</h1>
+<div>
+<p>DeskHub shows the batteries of your wireless devices and controls their lights and your fans. One small process does it, and it sleeps when nothing happens.</p>
+<div class="actions"><a class="button main-action" href="guide/install.html">Install or build it</a><a class="button" href="devices.html">Find your device</a></div>
+</div>
+</div>
+<figure class="demo" data-demo="desk" data-effect="wave">
+<figcaption>Drag a device, or focus it and use the arrow keys. The effect crosses the desk in the order in which things stand on it. The colors come from the same formulas as in the app.</figcaption>
+</figure>
+</header>
+
+<section class="band">
+<div class="note warn" data-icon="warning">
+<p><strong>There is no usable release yet.</strong> The project is in its third phase, fans. You can build it yourself. Windows comes first: Linux and macOS build and pass the tests, but have no tray icon, no helper and no installer.</p>
+</div>
+</section>
+
+<section class="band pair" data-seen>
+<div>
+<h2 id="batteries">It learns how long a battery lasts</h2>
+<p>DeskHub reads mice, keyboards, headsets and controllers. After an hour of use it starts to say how much time is left, going by how you use that device.</p>
+<p>A sleeping device keeps its last level, always with the time of the reading. An old level is never shown as a current one.</p>
+<p><a href="guide/battery.html">How batteries are read</a></p>
+</div>
+<figure class="demo">
+<ul class="batteries">
+<li><span data-icon="mouse"></span><div><b>Mouse</b><small>Low battery, about 2 h left</small></div><span class="level low" style="--w:12%"><b></b></span><strong>12%</strong></li>
+<li><span data-icon="keyboard"></span><div><b>Keyboard</b><small>In use, about 9 days left</small></div><span class="level" style="--w:82%"><b></b></span><strong>82%</strong></li>
+<li><span data-icon="headset"></span><div><b>Headset</b><small>Charging, full in about 50 min</small></div><span class="level charging" style="--w:64%"><b></b></span><strong>64%</strong></li>
+<li><span data-icon="gamepad"></span><div><b>Controller</b><small>Sleeping, seen at 12:20</small></div><span class="level" style="--w:40%"><b></b></span><strong>40%</strong></li>
+</ul>
+<figcaption>Made-up devices, with the words that the app uses.</figcaption>
+</figure>
+</section>
+
+<section class="band pair flip">
+<div>
+<h2 id="fans">Fans that go back to safety on their own</h2>
+<p>A curve sets the speed by a temperature. An optional Windows service follows it, so it does not depend on the window.</p>
+<p>When a sensor is lost, a fan stops or the agent falls silent, the fan goes back to the BIOS or the driver. When something gets too hot, every controlled fan runs at full speed.</p>
+<p><a href="guide/fans.html">How fans are controlled</a></p>
+</div>
+<figure class="demo" data-demo="curve">
+<figcaption>Drag the points and change the temperature.</figcaption>
+</figure>
+</section>
+
+<section class="band pair" data-seen>
+<div>
+<h2 id="small">Small enough to forget</h2>
+<p>The resident process has no window. The window is a program of its own, and closing it frees all of its memory.</p>
+<p>These are readings of one Windows 11 computer from 23 December 2026, 15 seconds each. An agent with a moving effect and a run of several hours were not measured yet.</p>
+<p><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/measurements.md">All measurements</a></p>
+</div>
+<figure class="demo">
+<div class="plot">
+<div class="bars">
+<span>Agent, idle</span><div><span class="track"><i style="--w:9.3%"></i></span>1.4 of 15 MB</div>
+<span>Agent, after the window</span><div><span class="track"><i style="--w:10%"></i></span>1.5 of 15 MB</div>
+<span>Window, open</span><div><span class="track"><i style="--w:10.8%"></i></span>16.2 of 150 MB</div>
+</div>
+</div>
+<figcaption>Private working set, beside the most that the project allows itself. The idle agent used 0% of the processor, the open window 1.1% of one core.</figcaption>
+</figure>
+</section>
+
+<section class="band" id="contents">
+<h2 id="pages">All pages</h2>
+<div class="contents">
+<div>
+<h3 id="use">Use DeskHub</h3>
+<ul>
+<li><a href="guide/install.html"><b>Install</b><span>What you need, how to build it, the first start and how to remove it</span></a></li>
+<li><a href="guide/battery.html"><b>Battery</b><span>Levels, states, alerts, history and the time that is left</span></a></li>
+<li><a href="guide/lights.html"><b>Lights</b><span>Eight effects, the desk, profiles and OpenRGB's controllers</span></a></li>
+<li><a href="guide/fans.html"><b>Fans</b><span>Fixed speeds, curves and what happens when something fails</span></a></li>
+<li><a href="guide/appearance.html"><b>Appearance</b><span>Two designs, four palettes and the tray panel</span></a></li>
+<li><a href="guide/updates.html"><b>Updates</b><span>How a new version arrives, and why you can trust it</span></a></li>
+<li><a href="guide/privacy.html"><b>Privacy and data</b><span>What is saved, where, and what leaves the computer</span></a></li>
+<li><a href="guide/troubleshooting.html"><b>Troubleshooting</b><span>Messages of the app, and what to do about them</span></a></li>
+<li><a href="devices.html"><b>Devices</b><span>Search more than 3000 entries, tested and experimental</span></a></li>
+</ul>
+</div>
+<div>
+<h3 id="work">Work on DeskHub</h3>
+<ul>
+<li><a href="contribute/architecture.html"><b>Architecture</b><span>Five programs, who may do what, and why they are apart</span></a></li>
+<li><a href="contribute/messages.html"><b>Messages</b><span>The protocol between the processes, request by request</span></a></li>
+<li><a href="contribute/drivers.html"><b>Drivers</b><span>The families, and how to add one</span></a></li>
+<li><a href="contribute/safety.html"><b>Hardware safety</b><span>The rules that come before any feature</span></a></li>
+<li><a href="contribute/cli.html"><b>Command line</b><span>Everything that hub-cli can do</span></a></li>
+<li><a href="contribute/build.html"><b>Build and test</b><span>Tools, checks, and a second agent beside an installed one</span></a></li>
+<li><a href="contribute/releases.html"><b>Releases</b><span>From a tag to every installed copy, and the signing key</span></a></li>
+</ul>
+</div>
+</div>
+</section>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It stands on the work of Wireless-Device-Battery-Monitor, OpenRGB, sharkfin, LibreHardwareMonitor and PawnIO, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>. The source is on <a href="https://github.com/BirdRa1n/DeskHub">GitHub</a>.</p>
+</footer>
+</main>
+</body>
+</html>

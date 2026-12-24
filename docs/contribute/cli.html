@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Command line | DeskHub</title>
+<meta name="description" content="Every command of hub-cli, with examples for devices, lights, fans and updates.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/palettes.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<script src="../assets/art.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="../index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Command line</h1>
+<p>hub-cli asks the running agent, or the devices directly. It is made for looking into problems.</p>
+</div>
+<div class="head-art"><svg viewBox="0 0 260 170" aria-hidden="true"><rect class="art-body" x="6" y="6" width="248" height="158" rx="14"/><g class="art-lines"><rect x="6" y="6" width="248" height="158" rx="14"/><path d="M6 38H254"/><path class="draw" pathLength="1" stroke-width="8" d="M34 68L62 92L34 116"/><path class="draw" pathLength="1" stroke-width="8" d="M80 118H140"/></g></svg></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<h2 id="start">Start it</h2>
+<p>An installed copy has <code>hub-cli.exe</code> in its folder. From the source:</p>
+<pre>cargo run -p hub-cli -- devices</pre>
+<p>Only <code>list</code> and <code>battery</code> work without the agent. They read the devices directly.</p>
+
+<h2 id="commands">All commands</h2>
+<pre data-plain>usage: hub-cli &lt;command&gt;
+  list       every HID device, read directly
+  battery    battery of the supported devices, read directly
+  status     version and process id of the running agent
+  devices    devices and levels as known by the running agent
+  watch      like devices, again after every change
+  refresh    make the running agent read everything again
+  history &lt;id&gt;          battery history of a device, times in unix seconds
+  alert &lt;id&gt; &lt;percent&gt;  change when a device alerts
+  lights     lights of each device, their effects and state
+  light &lt;id&gt; &lt;effect&gt; [RRGGBB] [brightness %] [speed %] [right|left|down|up]
+             change the lights; the effect none leaves them alone
+  borrow &lt;vendor:product&gt; on|off
+             let the controllers of OpenRGB light a device that has none here, untested
+  desk       places of the devices, the effect for all of them and the profiles
+  desk light &lt;effect&gt; [...]   one effect for all devices, with the same settings;
+             none gives each device its own lights back
+  desk place &lt;id&gt; &lt;x&gt; &lt;y&gt;     move a device, on a desk of 1000 by 440
+  profile save|apply|delete &lt;name&gt;
+  fans       fans and temperatures inside the computer
+  fan &lt;id&gt; auto               leave a fan to the computer
+  fan &lt;id&gt; &lt;percent&gt;          always the same speed
+  fan &lt;id&gt; &lt;sensor&gt; &lt;celsius&gt;:&lt;percent&gt; &lt;celsius&gt;:&lt;percent&gt; [...]
+             by a temperature, with 2 to 8 points
+  update     what is known about new versions of the app
+  update look|install         look for one now, or install the one that was found
+  open       open the window
+  shutdown   stop the running agent</pre>
+
+<h2 id="examples">Examples</h2>
+<h3 id="find">Find out what a device is</h3>
+<pre>hub-cli list</pre>
+<p>Lists every HID device with its vendor, product, interface and usage. <code>hub-cli devices</code> then has the id that the other commands take, such as <code>3151:4015</code>.</p>
+<h3 id="watch">Follow the levels</h3>
+<pre>hub-cli watch</pre>
+<p>Prints all devices again after every change. It waits for the agent and does not poll.</p>
+<h3 id="light">Change lights</h3>
+<p>Effect, color, brightness, speed and direction, in this order. What you leave out gets its default.</p>
+<pre>hub-cli light 3151:4015 wave FF7A1A 80 40 right</pre>
+<p>Leave the lights alone again:</p>
+<pre>hub-cli light 3151:4015 none</pre>
+<p>One effect for the whole desk:</p>
+<pre>hub-cli desk light rainbow</pre>
+<h3 id="fan">Control a fan</h3>
+<p><code>hub-cli fans</code> lists the ids of fans and sensors. This fan follows the processor, from 30% at 40 °C to full speed at 85 °C:</p>
+<pre>hub-cli fan nct6796d-r:5 cpu 40:30 60:50 75:80 85:100</pre>
+<p>Give it back to the computer:</p>
+<pre>hub-cli fan nct6796d-r:5 auto</pre>
+
+<h2 id="effects">Names of the effects</h2>
+<p><code>static</code>, <code>gradient</code>, <code>battery</code>, <code>breathing</code>, <code>wave</code>, <code>rainbow</code>, <code>sparkle</code>, <code>off</code>. The effect <code>none</code> is not one of them: it leaves the lights alone.</p>
+
+<h2 id="agent">Options of the agent</h2>
+<dl class="terms">
+<dt><code>--background</code></dt><dd>Starts without the window. The start with Windows uses it.</dd>
+<dt><code>--quit</code></dt><dd>Asks the running agent to end, and waits until its files are free. The installer uses it.</dd>
+</dl>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>

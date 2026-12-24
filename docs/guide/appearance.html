@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Appearance | DeskHub</title>
+<meta name="description" content="The two designs and four palettes of the DeskHub window, light and dark, and the tray panel.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/palettes.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<script src="../assets/art.js" defer></script>
+<script src="../assets/diagrams.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="../index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Appearance</h1>
+<p>Two designs, four palettes, light and dark. They are independent, so you can combine them freely.</p>
+</div>
+<div class="head-art" data-art="mouse"></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<h2 id="palettes">Designs and colors</h2>
+<p>Choose both in the settings, under <strong>Appearance</strong>. A choice takes effect at once and keeps the open page. Try the colors here: this site wears them too.</p>
+<figure class="demo" data-demo="looks">
+<figcaption>Panel at the left, Stage at the right. The colors are the ones of the app, and this site remembers your choice in this browser.</figcaption>
+</figure>
+<dl class="terms">
+<dt>Panel</dt><dd>Every device in one list, with a sidebar. The sidebar can be hidden.</dd>
+<dt>Stage</dt><dd>One device at a time, filling the window. A row at the bottom leads to the next one. It opens with the device that needs you most.</dd>
+</dl>
+<p>Both show the same data. Graphite is the default palette.</p>
+
+<h2 id="dark">Light and dark</h2>
+<p>The app follows the system. This site follows your browser, and you can choose another theme below the list of pages.</p>
+<p>A test in the code checks every palette in both forms: text has a contrast of at least 4.5 to 1 on every ground where it is used. The lights of a device always show their real color, never one of the palette.</p>
+
+<h2 id="tray">The icon beside the clock</h2>
+<p>On Windows, DeskHub lives beside the clock. Its menu has <strong>Open</strong>, <strong>Start with the system</strong> and <strong>Quit</strong>.</p>
+<p>In the settings you can turn on the <strong>Tray panel</strong>. Then:</p>
+<ul>
+<li>a click on the icon opens a small panel with the batteries, the lights and the fans;</li>
+<li>a double click opens the window;</li>
+<li>a device or a tile in the panel opens the window on its page.</li>
+</ul>
+<p>The panel closes when you click somewhere else, press <kbd>Esc</kbd> or click the icon again. It is off by default, because it changes what a click on the icon does.</p>
+
+<h2 id="motion">Motion</h2>
+<p>Motion follows a choice of yours, and it ends. A window at rest draws nothing. If your system asks for less motion, nothing moves. This site does the same.</p>
+
+<h2 id="keyboard">Without a mouse</h2>
+<div class="table"><table>
+<thead><tr><th>Where</th><th>Keys</th></tr></thead>
+<tbody>
+<tr><td>Battery history</td><td>Arrow keys read single values</td></tr>
+<tr><td>Desk</td><td>Arrow keys move the chosen device</td></tr>
+<tr><td>Fan curve</td><td>Arrow keys move the chosen point</td></tr>
+<tr><td>Tray panel</td><td><kbd>Esc</kbd> closes it</td></tr>
+<tr><td>Guide of the first start</td><td><kbd>Esc</kbd> goes back one step</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="state">What was tried</h2>
+<p>Panel and Stage were seen on macOS with made-up devices. The new design was not tried on Windows or with real devices yet, and neither was the click on the tray icon. The <a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/design/README.md">design notes</a> have the details.</p>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>

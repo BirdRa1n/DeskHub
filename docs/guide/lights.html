@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lights | DeskHub</title>
+<meta name="description" content="Effects for one device or the whole desk, profiles, and what each kind of device can do.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/palettes.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<script src="../assets/art.js" defer></script>
+<script src="../assets/diagrams.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="../index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Lights</h1>
+<p>One device, or one effect across everything on your desk. Lights that you do not choose are left alone.</p>
+</div>
+<div class="head-art" data-art="keyboard"></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<h2 id="one">Light one device</h2>
+<ol class="steps">
+<li><p>Open the device and choose <strong>Lighting</strong>.</p></li>
+<li><p>Choose an effect, then its color, brightness and speed. You only see what this device can do.</p></li>
+<li><p>Use <strong>See it move</strong> for a short preview of an effect.</p></li>
+</ol>
+<p>Nothing is sent to a device until you choose something for it. <strong>Leave lights alone</strong> goes back to that. The lights then stay as they are.</p>
+
+<h2 id="effects">Effects</h2>
+<figure class="demo" data-demo="desk" data-effect="rainbow">
+<figcaption>Try each effect. The figure uses the formulas of the app and draws 20 frames per second, as the app sends them. The charges for "Battery level" are made up.</figcaption>
+</figure>
+<div class="table"><table>
+<thead><tr><th>Effect</th><th>What it does</th><th>Settings</th></tr></thead>
+<tbody>
+<tr><td>Static</td><td>One color</td><td>Color, brightness</td></tr>
+<tr><td>Gradient</td><td>From your color to one of its neighbors</td><td>Color, brightness, direction</td></tr>
+<tr><td>Battery level</td><td>As much light as the device has charge, from red to green. A single light only changes its color</td><td>Brightness</td></tr>
+<tr><td>Breathe</td><td>Fades in and out</td><td>Color, brightness, speed</td></tr>
+<tr><td>Wave</td><td>A brighter part crosses the device</td><td>Color, brightness, speed, direction</td></tr>
+<tr><td>Rainbow</td><td>All colors cross the device</td><td>Brightness, speed, direction</td></tr>
+<tr><td>Sparkle</td><td>Single lights flash and fade</td><td>Color, brightness, speed</td></tr>
+<tr><td>Off</td><td>No light</td><td></td></tr>
+</tbody>
+</table></div>
+<p>The speed goes from 20 seconds to 2 seconds for one round. The direction can be set on the desk.</p>
+
+<h2 id="two-kinds">Two kinds of devices</h2>
+<dl class="terms">
+<dt>DeskHub runs the effect</dt><dd>The agent computes the colors and sends up to 20 updates per second. It sends only when something changes, and a still effect is sent once. Moving effects pause while the screen is locked.</dd>
+<dt>The device runs the effect</dt><dd>It gets one command and does the rest alone, also without DeskHub. It remembers the last effect, and every change can wear its memory. So it is written to only after a choice of yours, once, 0.6 seconds after your last click. ASRock boards, Rongyuan keyboards and VIA keyboards work like this.</dd>
+</dl>
+
+<h2 id="desk">The desk</h2>
+<p>On the page <strong>Desk</strong> you place the devices as they stand in front of you. Turn on <strong>One effect for all devices</strong>, and it crosses them in that order.</p>
+<ul>
+<li>The choices of the single devices are kept. They come back when you turn the effect off.</li>
+<li>A device without the effect shows a similar one: Breathe for a moving effect, otherwise one color. The window tells you which.</li>
+<li>Devices that run effects themselves do not know their place. They do not move in step with the others.</li>
+<li>A device can be moved with the mouse or with the arrow keys.</li>
+</ul>
+
+<h2 id="profiles">Profiles</h2>
+<p><strong>Save current lights</strong> keeps the effect for all devices and the choice of each one, under a name. You can have 20 profiles.</p>
+<p>A profile does not keep the places on the desk. Devices that it does not know keep their lights.</p>
+
+<h2 id="inside">Memory modules and graphics cards</h2>
+<p>They need the <a href="install.html#helper">helper</a>, and memory also needs the PawnIO driver. Equal modules are one device, "RGB memory".</p>
+<p>Only effects that the hardware runs itself are used here. Lights that it forgets without power are sent again at each start and after sleep.</p>
+<div class="note" data-icon="warning">
+<p>Tried on hardware: four ENE memory modules on one board, with one color. No graphics card was tried yet.</p>
+</div>
+
+<h2 id="openrgb">Devices that only OpenRGB knows</h2>
+<p>DeskHub carries the USB controllers of OpenRGB for 1084 more products, on Windows. Their page has the switch <strong>Lights with OpenRGB's controllers</strong>.</p>
+<div class="note warn" data-icon="warning">
+<p><strong>None of these devices was tried with DeskHub.</strong> Opening one already sends commands to it. Leave the switch off if you want no risk.</p>
+</div>
+<p>The controllers run in a process of their own, which starts only when you turn a device on. They see only the products that you turned on. <a href="../contribute/safety.html#gate">How that is enforced</a></p>
+
+<h2 id="other-programs">Other lighting programs</h2>
+<p>Two programs that control the same lights disturb each other. While one of these runs, DeskHub sends nothing and names the program. It never closes it.</p>
+<div class="table"><table>
+<thead><tr><th>Program</th><th>What waits</th></tr></thead>
+<tbody>
+<tr><td>OpenRGB, SignalRGB</td><td>All lights. The background service of SignalRGB alone does not count</td></tr>
+<tr><td>ASRock Polychrome</td><td>ASRock motherboards</td></tr>
+<tr><td>DS4Windows</td><td>The light bar of the DualShock 4</td></tr>
+<tr><td>VIA, Vial</td><td>VIA keyboards</td></tr>
+</tbody>
+</table></div>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>

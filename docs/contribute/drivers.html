@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drivers | DeskHub</title>
+<meta name="description" content="The protocol families of DeskHub, what was tested, and how to add a battery driver, lights or a motherboard.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/palettes.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<script src="../assets/art.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="../index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Drivers</h1>
+<p>A driver talks to exactly the products that it knows. Everything else about it is small.</p>
+</div>
+<div class="head-art" data-art="mouse"></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<h2 id="families">Battery families</h2>
+<div class="table"><table>
+<thead><tr><th>Family</th><th>Devices</th><th>Tried on hardware</th></tr></thead>
+<tbody>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/xenta.md">Xenta</a></td><td>Attack Shark X6 and R1 mouse</td><td><span class="tag yes">Yes</span></td></tr>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/rongyuan.md">Rongyuan</a></td><td>81 receivers for keyboards and mice of many brands</td><td><span class="tag yes">Attack Shark K86</span></td></tr>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/playstation.md">PlayStation</a></td><td>DualShock 4, DualSense, DualSense Edge</td><td><span class="tag">No</span></td></tr>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/logitech.md">Logitech</a></td><td>HID++ mice, keyboards and headsets</td><td><span class="tag">No</span></td></tr>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/razer.md">Razer</a></td><td>Mice and keyboards</td><td><span class="tag">No</span></td></tr>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/steelseries.md">SteelSeries</a></td><td>Arctis headsets, Aerox, Prime and Rival mice</td><td><span class="tag">No</span></td></tr>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/corsair.md">Corsair</a></td><td>Void, Virtuoso and HS headsets, Slipstream and Sabre</td><td><span class="tag">No</span></td></tr>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/hyperx.md">HyperX</a></td><td>Cloud headsets, Pulsefire mice</td><td><span class="tag">No</span></td></tr>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/xbox.md">Xbox</a></td><td>Xbox One and Series controllers, on Windows</td><td><span class="tag">No</span></td></tr>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/wdbm.md">Everything else</a></td><td>148 borrowed C++ drivers, on Windows</td><td><span class="tag">No</span></td></tr>
+</tbody>
+</table></div>
+
+<h2 id="light-families">Light families</h2>
+<div class="table"><table>
+<thead><tr><th>Family</th><th>Devices</th><th>Runs effects itself</th><th>Tried on hardware</th></tr></thead>
+<tbody>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/asrock.md">ASRock Polychrome USB</a></td><td>Motherboards</td><td>Yes</td><td><span class="tag yes">One board</span></td></tr>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/rongyuan.md#lights">Rongyuan</a></td><td>1249 keyboards</td><td>Yes</td><td><span class="tag yes">Attack Shark K86</span></td></tr>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/via.md">VIA</a></td><td>QMK keyboards: one color and off</td><td>Yes</td><td><span class="tag">No</span></td></tr>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/playstation.md#light-bar">DualShock 4</a></td><td>Light bar</td><td>No</td><td><span class="tag">No</span></td></tr>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/openrgb.md">Inside the computer</a></td><td>Memory modules, over 900 graphics cards</td><td>Yes</td><td><span class="tag yes">Four ENE modules</span></td></tr>
+<tr><td><a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/openrgb-usb.md">OpenRGB USB</a></td><td>1084 products, turned on by hand</td><td>Depends</td><td><span class="tag">Only the way to them</span></td></tr>
+</tbody>
+</table></div>
+<p>All products are on the page <a href="../devices.html">Devices</a>. What was sent, seen and measured is in the note of each family.</p>
+
+<h2 id="battery">Add a battery driver</h2>
+<ol class="steps">
+<li><p><strong>Read the note of the family,</strong> or start one in <code>docs/protocols</code> with the origin, its license and the commit. The license has to fit GPL-3.0.</p></li>
+<li><p><strong>Write the driver</strong> as a module in <code>crates/hub-drivers/src</code>. This is the whole contract:</p>
+<pre>pub trait Driver: Sync {
+    /// True for one collection per unit, and only for exact products.
+    fn matches(&amp;self, info: &amp;HidInfo, present: &amp;[HidInfo]) -> bool;
+
+    /// Blocks for up to a few seconds. No answer is an error.
+    /// An empty list means: a receiver answered, nothing is connected.
+    fn poll(
+        &amp;self,
+        transport: &amp;dyn HidTransport,
+        info: &amp;HidInfo,
+        present: &amp;[HidInfo],
+    ) -> Result&lt;Vec&lt;Found&gt;&gt;;
+
+    /// Whether it never sends anything, and so cannot wake a sleeping device.
+    fn listens(&amp;self) -> bool { false }
+
+    /// False when it only recognizes devices.
+    fn reads_battery(&amp;self) -> bool { true }
+}</pre></li>
+<li><p><strong>Add it to <code>DRIVERS</code></strong> in <code>lib.rs</code>. The first one that takes a collection gets it, so exact drivers go before general ones.</p></li>
+<li><p><strong>Test it with real frames</strong> from the reference: a level, a sleeping device, a disconnected one and an answer that makes no sense. <code>testing::Fake</code> answers from a script:</p>
+<pre>let fake = Fake::new(|info, request| Some(vec![answer_to(request)]));
+let found = fake.poll(&amp;[receiver]).unwrap();</pre></li>
+<li><p><strong>Write down what was tried.</strong> Without hardware it is experimental, and the note says so.</p></li>
+</ol>
+<div class="note" data-icon="warning">
+<p>Tell "asleep", "disconnected" and "no answer" apart. The agent waits longer for a sleeping device, and the window says something else for each.</p>
+</div>
+
+<h2 id="lights">Add lights</h2>
+<p>A light driver implements <code>LightDriver</code> in <code>light.rs</code>. The important question is <code>onboard()</code>:</p>
+<dl class="terms">
+<dt>true</dt><dd>The device runs the effects and remembers the last one. It gets <code>Light::apply</code> once after a choice, never by itself and never frame by frame.</dd>
+<dt>false</dt><dd>The device forgets. It gets frames through <code>Light::write</code>, up to 20 per second.</dd>
+</dl>
+<p>If you are not sure whether a command writes to memory, answer <code>true</code>. Name programs that control the same product in <code>rivals()</code>, and DeskHub waits while they run.</p>
+
+<h2 id="board">Release a motherboard for fan control</h2>
+<p>This needs the board itself, and somebody who watches the fan and the temperatures.</p>
+<ol class="steps">
+<li><p><strong>Read only.</strong> Run the example as administrator, with PawnIO installed, and compare the numbers with the BIOS.</p>
+<pre>cargo run -p hub-fans --example sensors</pre></li>
+<li><p><strong>Add the board</strong> to <code>BOARDS</code> in <code>crates/hub-fans/src/nct.rs</code>, only in your copy for now: maker, name and the identification of the chip. All three have to match.</p></li>
+<li><p><strong>Try one fan,</strong> never the pump, and not the fan of the processor first. The example takes the id of the fan, a percentage and a file for the results. It sets the speed for 12 seconds and gives the fan back.</p>
+<pre>cargo run -p hub-fans --example try_fan -- &lt;fan&gt; 70 result.txt</pre></li>
+<li><p><strong>Write down</strong> in <a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/protocols/fans.md">fans.md</a> what you saw, with the speeds.</p></li>
+</ol>
+
+<h2 id="other-projects">Code of other projects</h2>
+<ul>
+<li>Never edit a <code>vendor</code> folder. Change the <code>shim</code> around it.</li>
+<li>Copied or ported code needs its origin and commit in <code>docs/protocols</code> and an entry in <code>NOTICE</code>.</li>
+<li>Never copy from the plugins of SignalRGB. They have no license.</li>
+</ul>
+<div class="table"><table>
+<thead><tr><th>Reference</th><th>License</th><th>Commit</th></tr></thead>
+<tbody>
+<tr><td><a href="https://github.com/krisgfx9/Wireless-Device-Battery-Monitor">Wireless-Device-Battery-Monitor</a></td><td>GPL-3.0</td><td><code>c745b8f</code></td></tr>
+<tr><td><a href="https://github.com/CalcProgrammer1/OpenRGB">OpenRGB</a></td><td>GPL-2.0-or-later</td><td><code>a4d6ce2</code></td></tr>
+<tr><td><a href="https://github.com/dniminenn/sharkfin">sharkfin</a></td><td>GPL-3.0</td><td><code>5402ec2</code></td></tr>
+<tr><td><a href="https://github.com/LibreHardwareMonitor/LibreHardwareMonitor">LibreHardwareMonitor</a></td><td>MPL-2.0</td><td><code>7da5232</code></td></tr>
+<tr><td><a href="https://github.com/namazso/PawnIO.Modules">PawnIO.Modules</a></td><td>LGPL-2.1</td><td><code>b232c3a</code></td></tr>
+</tbody>
+</table></div>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>

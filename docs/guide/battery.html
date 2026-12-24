@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battery | DeskHub</title>
+<meta name="description" content="How DeskHub reads battery levels, what the states mean, and how alerts, history and estimates work.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/palettes.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<script src="../assets/art.js" defer></script>
+<script src="../assets/diagrams.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="../index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Battery</h1>
+<p>Levels, alerts and the time that is left, without waking your devices for nothing.</p>
+</div>
+<div class="head-art" data-art="headset"></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<h2 id="states">What the states mean</h2>
+<p>A device that sleeps, one that is off and one that does not answer are three different things. DeskHub never mixes them.</p>
+<div class="table"><table>
+<thead><tr><th>State</th><th>What it means</th><th>What you can do</th></tr></thead>
+<tbody>
+<tr><td>In use</td><td>The level is current</td><td></td></tr>
+<tr><td>Low battery</td><td>The level is at or below your limit</td><td>Plug in the cable to keep going</td></tr>
+<tr><td>Charging</td><td>It charges, or it is on its cable</td><td>Some devices do not share the level there. You then see the last one</td></tr>
+<tr><td>Fully charged</td><td>100% and still on its charger</td><td>Unplug it</td></tr>
+<tr><td>Sleeping</td><td>The device saves power and says nothing</td><td>Use it, and the level updates</td></tr>
+<tr><td>Disconnected</td><td>The receiver says that nothing is connected</td><td>Turn the device on</td></tr>
+<tr><td>Level not available</td><td>The device answers, but does not share its level</td><td>PlayStation controllers over Bluetooth share it only while Steam or a game uses them</td></tr>
+<tr><td>No reading</td><td>No answer after three tries</td><td>Choose <strong>Try again</strong> on its page</td></tr>
+<tr><td>In use by another app</td><td>Another program holds the device alone</td><td>Close that program</td></tr>
+<tr><td>Battery not supported yet</td><td>DeskHub knows the device, but not how to read its battery</td><td></td></tr>
+</tbody>
+</table></div>
+<p>A level that is not current always comes with its time, such as "Sleeping, seen at 12:20". It is kept across restarts.</p>
+
+<h2 id="alerts">Alerts</h2>
+<p>By default a device alerts once per discharge, when it reaches 20%. You can change both on the page of the device, between 5% and 50%.</p>
+<figure class="demo" data-demo="alerts">
+<figcaption>A made-up day of one mouse. Move the limit and choose how often it alerts. Point at the line to read a level.</figcaption>
+</figure>
+<p>Two more alerts can be turned off in the settings, under <strong>Notifications</strong>:</p>
+<dl class="terms">
+<dt>When a battery is full</dt><dd>Also for devices that hide their level on the cable, once their charging pace is known. The message then says "should be fully charged".</dd>
+<dt>When little time is left</dt><dd>At about 2 hours of use, even if the level is still above your limit.</dd>
+<dt>Show notifications</dt><dd>Turns all of them off, whatever the page of a device says.</dd>
+</dl>
+
+<h2 id="time-left">The time that is left</h2>
+<p>DeskHub learns from every device by itself, and nothing of that leaves the computer.</p>
+<ul>
+<li>The estimate appears after an hour of use and 10% of the battery. Devices that report in steps of 10% need 20%.</li>
+<li>Only time in use counts: two readings must be at most 10 minutes apart. What a device loses while it sleeps counts as lost in use.</li>
+<li>New data weighs more. After each full battery of use, the old totals count half.</li>
+<li>The time to a full battery comes from earlier charges of the same device. The last 20 are kept.</li>
+</ul>
+
+<h2 id="history">History</h2>
+<p>The page of a device has a chart of 24 hours, 7 days or 30 days. Point at it, or use the arrow keys, to read single values. The dashed line is your limit.</p>
+<p>A sample is saved when the level or the charging changes, and at least once an hour while the device can be read. Samples older than 30 days are deleted.</p>
+
+<h2 id="when">When a device is read</h2>
+<p>Asking can wake a device and use its battery, so DeskHub asks as seldom as it can.</p>
+<div class="table"><table>
+<thead><tr><th>Situation</th><th>Next reading</th></tr></thead>
+<tbody>
+<tr><td>A level was read</td><td>After 5 minutes, or 1 minute while it charges</td></tr>
+<tr><td>It just connected, or missed a reading</td><td>After 3, 5, 10 and 15 seconds</td></tr>
+<tr><td>It sleeps, and its driver only listens</td><td>Every minute, since listening costs the device nothing</td></tr>
+<tr><td>It sleeps, is off or hides its level</td><td>Every 2 minutes</td></tr>
+<tr><td>It does not answer at all</td><td>After 1, 2, 4 and 8 minutes, then every 10</td></tr>
+</tbody>
+</table></div>
+<figure class="demo" data-seen>
+<div class="plot"><div class="bars">
+<span>1st miss</span><div><i style="--w:.5%"></i>3 s</div>
+<span>2nd</span><div><i style="--w:.8%"></i>5 s</div>
+<span>3rd</span><div><i style="--w:1.7%"></i>10 s</div>
+<span>4th</span><div><i style="--w:2.5%"></i>15 s</div>
+<span>5th</span><div><i style="--w:10%"></i>1 min</div>
+<span>6th</span><div><i style="--w:20%"></i>2 min</div>
+<span>7th</span><div><i style="--w:40%"></i>4 min</div>
+<span>8th</span><div><i style="--w:80%"></i>8 min</div>
+<span>9th and later</span><div><i style="--w:100%"></i>10 min</div>
+</div></div>
+<figcaption>The pause after each miss of a device that does not answer. The window says "No reading" from the third one on.</figcaption>
+</figure>
+<p><strong>Read all now</strong> on the dashboard reads every device at once.</p>
+
+<h2 id="one-device">One device, two connections</h2>
+<p>A keyboard on its cable and the same keyboard on its receiver are one entry. DeskHub joins them in one of two ways:</p>
+<ul>
+<li><strong>The device says who it is.</strong> Logitech devices have an id of their own, for example. Rongyuan keyboards tell their model number.</li>
+<li><strong>DeskHub learns the pair.</strong> A USB product appears, and the only wireless device of the same maker and kind falls silent. Then the product is its cable. When both are in use at once, that was wrong and is undone.</li>
+</ul>
+<div class="note" data-icon="warning">
+<p>Two identical devices are read separately with Logitech, Xenta, Rongyuan and PlayStation. In the other families that DeskHub reads itself, only the first one is read.</p>
+</div>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>

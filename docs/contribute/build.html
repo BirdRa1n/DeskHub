@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build and test | DeskHub</title>
+<meta name="description" content="Tools, commands, checks and test setups for people who work on DeskHub.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/palettes.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<script src="../assets/art.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="../index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Build and test</h1>
+<p>One workspace, four checks, and a way to try your build without touching the installed copy.</p>
+</div>
+<div class="head-art" data-art="lighting"></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<h2 id="tools">Tools</h2>
+<div class="table"><table>
+<thead><tr><th>System</th><th>What you need besides Rust 1.92</th></tr></thead>
+<tbody>
+<tr><td>Windows</td><td>MSVC build tools for C++ and the Windows SDK. <a href="https://jrsoftware.org/isinfo.php">Inno Setup 6</a> for the installer</td></tr>
+<tr><td>Linux</td><td><code>libudev-dev libwayland-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev</code>, by their names in Ubuntu</td></tr>
+<tr><td>macOS</td><td>Xcode</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="build">Build</h2>
+<pre>cargo build --release</pre>
+<p>The programs are in <code>target/release</code>. The first build takes minutes. On Windows three crates compile C++ of other projects; on the other systems they are almost empty.</p>
+<p>On a Mac with only the command line tools, the shaders of the window cannot be compiled ahead. Then build it like this:</p>
+<pre>cargo build --release -p hub-ui --features gpui_platform/runtime_shaders</pre>
+<p>Build the installer, on Windows:</p>
+<pre>powershell -ExecutionPolicy Bypass -File scripts\installer.ps1</pre>
+<p>With <code>-SkipBuild</code> it packs what is already in <code>target\release</code>.</p>
+
+<h2 id="checks">The four checks</h2>
+<p>Run all of them before you call a change done.</p>
+<pre>cargo fmt --all --check</pre>
+<pre>cargo clippy --workspace --all-targets --locked -- -D warnings</pre>
+<pre>cargo test --workspace --locked</pre>
+<pre>cargo deny check</pre>
+<p>While you work, use <code>-p &lt;crate&gt;</code>. GitHub runs the checks in pull requests, on Windows, Linux and macOS. It does not run them for pushes.</p>
+
+<h2 id="beside">Beside an installed copy</h2>
+<p>An agent answers on a pipe with the name of the user. A second one needs another name and its own data:</p>
+<pre>$env:USERNAME = 'hub-test'; $env:HUB_DATA_DIR = "$env:TEMP\hub-test"
+target\release\hub-agent.exe --background</pre>
+<p><code>hub-cli</code> and <code>hub-ui</code> find it from the same shell.</p>
+<div class="note warn" data-icon="warning">
+<p>It reaches the same real devices as the installed one. Stop only processes that you started, by their id.</p>
+</div>
+
+<h2 id="variables">Environment variables</h2>
+<div class="table"><table>
+<thead><tr><th>Variable</th><th>When</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>HUB_DATA_DIR</code></td><td>Running</td><td>The folder for all saved data</td></tr>
+<tr><td><code>HUB_UPDATE_KEY</code>, <code>HUB_UPDATE_URL</code></td><td>Compiling</td><td>Another key and address, to <a href="releases.html#local">try an update</a></td></tr>
+<tr><td><code>HUB_UPDATE=1</code></td><td>Testing</td><td>Writes the list of OpenRGB's USB products again</td></tr>
+</tbody>
+</table></div>
+<pre>HUB_UPDATE=1 cargo test -p hub-usb-lights</pre>
+
+<h2 id="measure">Measure</h2>
+<p>This script takes about a minute on a release build, on Windows. It starts its own agent and window, with data of their own, and stops only those.</p>
+<pre>powershell -ExecutionPolicy Bypass -File scripts\measure.ps1</pre>
+<p>Compare the result with the <a href="architecture.html#targets">targets</a>, and add it to the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/measurements.md">measurements</a> with the date and the computer.</p>
+
+<h2 id="code">Style</h2>
+<ul>
+<li>Keep it small: no abstraction, option or dependency before it is needed.</li>
+<li>Comments say why, not what. Every <code>unsafe</code> block has a <code>SAFETY</code> comment.</li>
+<li>The agent stays idle when nothing happens. Do not poll where the system can notify.</li>
+<li>A new saved file also goes into <code>DeleteData</code> in <code>installer/hub.iss</code>, and a new program into <code>[Files]</code> there.</li>
+<li>Windows comes first, but the workspace has to build and pass its tests on Linux and macOS.</li>
+<li>Code, commits, branches and docs are in English, in short and plain sentences.</li>
+</ul>
+
+<h2 id="docs">This site</h2>
+<p>It is plain HTML in <code>docs</code>, without a build step. Open <code>docs/index.html</code> with a double click. Colors, drawings, the list of devices and the search come from the code of the app. Write them again after a change to a page, a palette or a device:</p>
+<pre>python3 scripts/docs.py</pre>
+<p>This one changes nothing. It finds old generated files, broken links and headings without an id:</p>
+<pre>python3 scripts/docs.py --check</pre>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>

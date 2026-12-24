@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Releases | DeskHub</title>
+<meta name="description" content="How a version of DeskHub is built, signed and published, and how the signing key is kept.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/palettes.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<script src="../assets/art.js" defer></script>
+<script src="../assets/diagrams.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="../index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Releases</h1>
+<p>Pushing a tag publishes a version to every installed copy. Nothing can take it back.</p>
+</div>
+<div class="head-art"><svg viewBox="0 0 240 150" aria-hidden="true"><path class="art-body" d="M20 30H150L220 75L150 120H20Z"/><g class="art-lines"><path class="draw" pathLength="1" d="M20 30H150L220 75L150 120H20Z"/><circle cx="160" cy="75" r="11"/><path d="M44 60H116M44 90H96"/></g></svg></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<h2 id="make">Make a release</h2>
+<ol class="steps">
+<li><p><strong>Set the version</strong> in <code>Cargo.toml</code> and run <code>cargo check</code> to update <code>Cargo.lock</code>. Versions have three numbers and only grow.</p></li>
+<li><p><strong>Write the changelog.</strong> <code>CHANGELOG.md</code> needs the section <code>## &lt;version&gt;</code>. The app shows its text, so write it for users.</p></li>
+<li><p><strong>Merge a pull request</strong> with both. It runs the tests. The release does not run them again.</p></li>
+<li><p><strong>Tag the merged commit</strong> and push the tag. For example, for 0.2.0:</p>
+<pre>git tag v0.2.0</pre>
+<pre>git push origin v0.2.0</pre></li>
+</ol>
+<div class="note warn" data-icon="warning">
+<p>Installed copies find the release within about a day. To fix a bad one, publish a newer version. Deleting it only stops new downloads.</p>
+</div>
+
+<h2 id="pipeline">What GitHub does</h2>
+<div class="table"><table>
+<thead><tr><th>Job</th><th>Work</th><th>Has the key</th><th>May publish</th></tr></thead>
+<tbody>
+<tr><td>build</td><td>Compiles everything on Windows and packs the installer</td><td>No</td><td>No</td></tr>
+<tr><td>sign</td><td>Checks version, changelog and key, and signs the manifest</td><td>Yes</td><td>No</td></tr>
+<tr><td>publish</td><td>Creates the release. It stays a draft until every file is there</td><td>No</td><td>Yes</td></tr>
+</tbody>
+</table></div>
+<p>The jobs are apart on purpose. The one with the key runs no code of other projects and cannot publish, and the one that publishes never sees the key.</p>
+<p>The workflow stops before publishing when the version differs from the tag, when the changelog has no section for it, or when the app does not know the key.</p>
+
+<h2 id="signed">What is signed</h2>
+<p>A release has two files: <code>DeskHub-&lt;version&gt;-setup.exe</code> and <code>update.signed</code>. The second one has an Ed25519 signature in base64, a line break, and the manifest that it covers:</p>
+<pre data-plain>&lt;signature in base64&gt;
+{"version":"0.2.0","file":"DeskHub-0.2.0-setup.exe","size":…,"sha256":"…","notes":"…"}</pre>
+<figure class="demo" data-demo="update">
+<figcaption>What an installed copy checks before it starts the installer.</figcaption>
+</figure>
+
+<h2 id="key">The key</h2>
+<dl class="terms">
+<dt>Public</dt><dd><code>crates/hub-update/keys/release.pem</code>, compiled into the app.</dd>
+<dt>Private</dt><dd>The secret <code>UPDATE_SIGNING_KEY</code> of the GitHub environment <code>release</code>. Only tags that start with <code>v</code> can use it. The maintainer keeps a copy outside the repository.</dd>
+</dl>
+<div class="note warn" data-icon="warning">
+<p>The private key never enters the repository, a log or a command line. Whoever has it and can publish here can update every installed copy.</p>
+</div>
+
+<h3 id="replace">Replace the key</h3>
+<p>Installed copies trust only the keys that they were built with. So the new key first needs a release that is signed with the old one. These commands are for Git Bash.</p>
+<ol>
+<li>Make a new pair:
+<pre>openssl genpkey -algorithm ed25519 -out new-key.pem</pre>
+<pre>openssl pkey -in new-key.pem -pubout -out crates/hub-update/keys/next.pem</pre></li>
+<li>Add <code>include_str!("../keys/next.pem")</code> to <code>KEYS</code> in <code>crates/hub-update/src/lib.rs</code>.</li>
+<li>Make a release. The old key still signs it.</li>
+<li>Put the new key in the secret:
+<pre>gh secret set UPDATE_SIGNING_KEY --env release &lt; new-key.pem</pre></li>
+<li>Much later, remove the old key. Copies that skipped the release of step 3 then have to be updated by hand.</li>
+</ol>
+<p>If the key leaked, the order is different and there is no time to wait. Follow <a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/releases.md#replace-the-key">the notes about releases</a>.</p>
+
+<h2 id="local">Try an update locally</h2>
+<p>Addresses and keys can only be changed while compiling, never on an installed copy. Use a test key and another <code>AppId</code>, so your own installation is not touched.</p>
+<ol>
+<li>Make a test pair as above, outside the repository.</li>
+<li>Build two versions with <code>HUB_UPDATE_KEY</code> set to the text of the public key and <code>HUB_UPDATE_URL</code> to <code>http://127.0.0.1:&lt;port&gt;</code>.</li>
+<li>Sign the newer one:
+<pre>HUB_KEYS=&lt;folder with the public key&gt; scripts/sign-release.sh &lt;version&gt; &lt;folder&gt; &lt; test-key.pem</pre></li>
+<li>Serve <code>update.signed</code> at <code>/latest/download/</code> and the installer at <code>/download/v&lt;version&gt;/</code>.</li>
+<li>Install the older one, then run <code>hub-cli update look</code> and <code>hub-cli update install</code>.</li>
+</ol>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>

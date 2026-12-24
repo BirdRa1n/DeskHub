@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hardware safety | DeskHub</title>
+<meta name="description" content="The rules that protect devices from wrong commands, and the code that enforces them.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/palettes.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<script src="../assets/art.js" defer></script>
+<script src="../assets/diagrams.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="../index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Hardware safety</h1>
+<p>A wrong command can break a device for good. These rules come before any feature.</p>
+</div>
+<div class="head-art" data-art="memory"></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<h2 id="rules">The rules</h2>
+<ul>
+<li><strong>Know the model.</strong> Send commands only to models that are identified exactly. Never guess a command, and never talk to a bootloader.</li>
+<li><strong>Ask first.</strong> Before the first write of a new kind to a real device, ask its owner and say what changes. Tests use fake devices.</li>
+<li><strong>Spare the memory.</strong> A device that remembers its lights gets one whole effect after a choice, without automatic retries. Never one frame after another.</li>
+<li><strong>Do not compete.</strong> Send nothing while OpenRGB, SignalRGB or the program of the maker controls the device. Name that program, but never end it.</li>
+<li><strong>Keep it cool.</strong> Fans have a minimum speed and a temperature limit. They go back to the BIOS or the driver when anything fails.</li>
+<li><strong>Trust no request.</strong> The helper takes only checked, high-level requests. None may carry an address or raw bytes.</li>
+<li><strong>Say what was tried.</strong> What nobody tried on hardware is marked as experimental.</li>
+</ul>
+
+<h2 id="guard">The guard of the memory bus</h2>
+<p>Lights of memory modules share a bus with small chips that hold the size and timings of each module. A wrong write there can keep the computer from starting. <code>crates/hub-openrgb/shim/guard.h</code> checks every transfer, whatever a controller asks for.</p>
+<figure class="demo" data-demo="bus">
+<figcaption>The 128 addresses of the bus. Reading is allowed everywhere. The guard does not say what is at the other addresses; the controllers of OpenRGB find that out.</figcaption>
+</figure>
+
+<h2 id="gate">The gate of the USB controllers</h2>
+<p>The USB controllers of OpenRGB look for devices themselves. <code>crates/hub-usb-lights/shim/gate.h</code> comes before each of their files and replaces three functions of the HID library:</p>
+<div class="table"><table>
+<thead><tr><th>Function</th><th>What the gate does</th></tr></thead>
+<tbody>
+<tr><td><code>hid_enumerate</code></td><td>Lists only the products that the user turned on</td></tr>
+<tr><td><code>hid_open</code>, <code>hid_open_path</code></td><td>Open only these products</td></tr>
+</tbody>
+</table></div>
+<p>So a controller cannot find a device that nobody turned on, not even by mistake.</p>
+
+<h2 id="bootloaders">Bootloaders</h2>
+<p>A device that waits for new firmware can look almost like the usual one. DeskHub never asks a product whose name has one of the words boot, dfu, firmware, upgrade or updater.</p>
+
+<h2 id="fans">Fans</h2>
+<figure class="demo" data-demo="faults">
+<figcaption>The helper decides alone and always ends on the safe side.</figcaption>
+</figure>
+<p>How a fan was is noted before it is changed, in a part of the registry that Windows forgets when it shuts down. The chip forgets then too. A helper that starts after a crash reads that note first. The tests use a simulated chip with banks, locks and faults, and cover all of this but the restart by Windows itself.</p>
+
+<h2 id="helper">The helper</h2>
+<ul>
+<li>It runs from <code>Program Files</code>, where only administrators can write.</li>
+<li>Its pipe refuses every connection over the network, and takes at most 8 at a time.</li>
+<li>It checks every request again, whoever sends it.</li>
+<li>If the thread that controls the fans says nothing for 20 seconds, the service ends itself. Windows starts it again, and it gives the fans back.</li>
+</ul>
+
+<h2 id="before-you-write">Before you write to a device</h2>
+<ol>
+<li>Is the model identified by more than its USB number? Different devices share one. The number <code>3151:4015</code> alone belongs to several keyboards.</li>
+<li>Does the reference send this command to this exact model?</li>
+<li>Does the device remember what it gets? If you do not know, assume that it does.</li>
+<li>Do you know how to undo it?</li>
+<li>Did the owner of the device say yes?</li>
+</ol>
+<p>If one answer is no, stop at reading.</p>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>

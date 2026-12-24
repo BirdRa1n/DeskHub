@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture | DeskHub</title>
+<meta name="description" content="The programs of DeskHub, what each may do, and how data moves between them.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/palettes.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<script src="../assets/art.js" defer></script>
+<script src="../assets/diagrams.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="../index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Architecture</h1>
+<p>Five programs, each with as few rights as its work allows. Only one of them is always there.</p>
+</div>
+<div class="head-art"><svg viewBox="0 0 260 190" aria-hidden="true"><g class="art-body"><rect x="80" y="70" width="100" height="50" rx="10"/><rect x="4" y="6" width="84" height="38" rx="8"/><rect x="172" y="6" width="84" height="38" rx="8"/><rect x="4" y="146" width="84" height="38" rx="8"/><rect x="172" y="146" width="84" height="38" rx="8"/></g><g class="art-lines"><path class="draw" pathLength="1" d="M46 44V58H110V70"/><path class="draw" pathLength="1" d="M214 44V58H150V70"/><path class="draw" pathLength="1" d="M110 120V132H46V146"/><path class="draw" pathLength="1" d="M150 120V132H214V146"/><rect x="80" y="70" width="100" height="50" rx="10"/><rect x="4" y="6" width="84" height="38" rx="8"/><rect x="172" y="6" width="84" height="38" rx="8"/><rect x="4" y="146" width="84" height="38" rx="8"/><rect x="172" y="146" width="84" height="38" rx="8"/></g></svg></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<h2 id="map">The processes</h2>
+<figure class="demo" data-demo="processes">
+<figcaption>Choose what happens and follow it. Dashed programs do not run or are not needed for it.</figcaption>
+</figure>
+<div class="table"><table>
+<thead><tr><th>Program</th><th>Runs</th><th>Rights</th><th>Work</th></tr></thead>
+<tbody>
+<tr><td><code>hub-agent</code></td><td>Always</td><td>Your user</td><td>Owns the devices, the settings, the light engine and the tray icon</td></tr>
+<tr><td><code>hub-ui</code></td><td>While the window or the tray panel is open</td><td>Your user</td><td>Shows what the agent says and decides nothing itself</td></tr>
+<tr><td><code>hub-cli</code></td><td>For one command</td><td>Your user</td><td>Diagnostics</td></tr>
+<tr><td><code>hub-usb-lights</code></td><td>While a borrowed USB device is turned on</td><td>Your user</td><td>Runs the USB controllers of OpenRGB</td></tr>
+<tr><td><code>hub-helper</code></td><td>On demand, if installed</td><td>All, as a Windows service</td><td>Fans, temperatures, lights of memory and graphics cards</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="why">Why they are apart</h2>
+<dl class="terms">
+<dt>Memory</dt><dd>A graphical window needs ten times what the agent needs. It is a process of its own, so closing it gives all of that back.</dd>
+<dt>Rights</dt><dd>Memory modules and motherboard fans need an administrator. Only the helper has these rights, and it takes four requests that name a part, never an address.</dd>
+<dt>Crashes</dt><dd>The USB controllers of OpenRGB are about a thousand products of untested C++ here. If they crash, batteries, alerts and fans go on.</dd>
+</dl>
+
+<h2 id="crates">The crates</h2>
+<div class="table"><table>
+<thead><tr><th>Crate</th><th>What is in it</th></tr></thead>
+<tbody>
+<tr><td><code>hub-core</code></td><td>Types and effects, without input or output. The name of the app is only in <code>branding.rs</code></td></tr>
+<tr><td><code>hub-transport</code></td><td>HID behind the traits <code>HidTransport</code> and <code>HidDevice</code>, one backend per system</td></tr>
+<tr><td><code>hub-drivers</code></td><td>Batteries and lights in Rust, one module per <a href="drivers.html">protocol family</a></td></tr>
+<tr><td><code>hub-ipc</code></td><td><a href="messages.html">Messages</a> between the processes, and their version</td></tr>
+<tr><td><code>hub-agent</code></td><td>The resident process</td></tr>
+<tr><td><code>hub-ui</code></td><td>The window and the tray panel, in GPUI</td></tr>
+<tr><td><code>hub-cli</code></td><td><a href="cli.html">Diagnostics</a></td></tr>
+<tr><td><code>hub-helper</code></td><td>The Windows service</td></tr>
+<tr><td><code>hub-fans</code></td><td>Temperatures and fan control, for the helper</td></tr>
+<tr><td><code>hub-update</code></td><td>Search, download and check of <a href="releases.html">signed updates</a></td></tr>
+<tr><td><code>hub-wdbm</code></td><td>C++ battery drivers of Wireless-Device-Battery-Monitor, behind a small bridge</td></tr>
+<tr><td><code>hub-openrgb</code></td><td>C++ controllers of OpenRGB for memory and graphics cards</td></tr>
+<tr><td><code>hub-usb-lights</code></td><td>C++ controllers of OpenRGB for USB devices, a program of its own</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="agent">Inside the agent</h2>
+<p>The agent sleeps between events. Its threads wait for a time or a message, and none wakes up only to look.</p>
+<div class="table"><table>
+<thead><tr><th>File</th><th>Work</th><th>When it wakes up</th></tr></thead>
+<tbody>
+<tr><td><code>monitor.rs</code></td><td>Finds and reads devices</td><td>A device arrives or leaves, or a reading is due</td></tr>
+<tr><td><code>lights.rs</code></td><td>Computes frames</td><td>A choice, or 20 times per second while an effect moves</td></tr>
+<tr><td><code>inside.rs</code></td><td>Lights of memory and graphics cards, through the helper</td><td>A choice, a start, the end of a sleep, and every minute while another lighting program is in the way</td></tr>
+<tr><td><code>borrowed.rs</code></td><td>Starts and asks <code>hub-usb-lights</code></td><td>A borrowed device is turned on, arrives or ends</td></tr>
+<tr><td><code>fans.rs</code></td><td>Repeats the rules for the fans</td><td>Every 10 seconds, only while you control a fan</td></tr>
+<tr><td><code>updates.rs</code></td><td>Looks for a new version</td><td>Once a day</td></tr>
+</tbody>
+</table></div>
+<p>Clients never poll either. They ask for the snapshot <em>after</em> the revision that they have, and the agent answers when it changes.</p>
+
+<h2 id="lights">The light engine</h2>
+<ul>
+<li>An effect is a function of time and place in <code>hub-core/src/lighting.rs</code>. The agent and the preview in the window share it, and the figures on this site are ported from it.</li>
+<li>One thread sends at most 20 frames per second, and only when the frame changed.</li>
+<li>A device that runs effects itself gets one command instead. Its memory is never written frame by frame.</li>
+<li>All devices that get frames share one clock. That is why one effect can cross the desk.</li>
+</ul>
+
+<h2 id="targets">Targets</h2>
+<div class="table"><table>
+<thead><tr><th>Situation</th><th>Private memory</th><th>Processor</th><th>Measured</th></tr></thead>
+<tbody>
+<tr><td>Agent, idle</td><td>Up to 15 MB</td><td>Below 0.1%</td><td>1.4 MB, 0%</td></tr>
+<tr><td>Agent with a moving effect</td><td>Up to 25 MB</td><td>Below 1%</td><td>Not yet</td></tr>
+<tr><td>Window open</td><td>Up to 150 MB</td><td>Near 0% at rest</td><td>16.2 MB, 1.1% of one core</td></tr>
+</tbody>
+</table></div>
+<p>The <a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/measurements.md">measurements</a> say how, on which computer and when. The <a href="https://github.com/BirdRa1n/DeskHub/blob/main/docs/architecture.md">architecture notes</a> have the reasons behind older decisions, the phases and the risks.</p>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>

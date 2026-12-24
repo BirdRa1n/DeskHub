@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy and data | DeskHub</title>
+<meta name="description" content="What DeskHub saves, where the files are, and the one request that it sends to the internet.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/palettes.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<script src="../assets/art.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="../index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Privacy and data</h1>
+<p>Everything stays on your computer. One small request a day goes to GitHub, and you can turn it off.</p>
+</div>
+<div class="head-art" data-art="memory"></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<h2 id="network">What leaves the computer</h2>
+<p>Only the search for updates uses the network. It reads one file from the releases of the project on GitHub.</p>
+<ul>
+<li>The request says <code>DeskHub</code>, and nothing else about the app: no version, no cookies and no sign-in.</li>
+<li>Nothing about you or your devices is sent.</li>
+<li>As with every request, GitHub sees your IP address.</li>
+<li>To stop it, turn off <strong>Search for updates automatically</strong> in the settings.</li>
+</ul>
+<p>There are no accounts, no statistics and no crash reports. The processes talk to each other through pipes on this computer, without a network port.</p>
+
+<h2 id="where">Where your data is</h2>
+<div class="table"><table>
+<thead><tr><th>System</th><th>Folder</th></tr></thead>
+<tbody>
+<tr><td>Windows</td><td><code>%LOCALAPPDATA%\deskhub</code></td></tr>
+<tr><td>Linux</td><td><code>~/.local/state/deskhub</code>, or <code>$XDG_STATE_HOME/deskhub</code></td></tr>
+<tr><td>macOS</td><td><code>~/Library/Application Support/deskhub</code></td></tr>
+<tr><td>Anywhere else</td><td>The folder in <code>HUB_DATA_DIR</code>, when it is set</td></tr>
+</tbody>
+</table></div>
+<p>The app was called BatteryHub before December 2026. A <code>batteryhub</code> folder from then is moved at the first start.</p>
+
+<h2 id="files">The files</h2>
+<div class="table"><table>
+<thead><tr><th>File</th><th>What is in it</th></tr></thead>
+<tbody>
+<tr><td><code>devices.json</code></td><td>For each device: the last level, the alert, the chosen lights and what was learned about its battery</td></tr>
+<tr><td><code>history.txt</code></td><td>Battery samples of the last 30 days</td></tr>
+<tr><td><code>places.json</code></td><td>Which device was last on which receiver, and learned pairs of cable and receiver</td></tr>
+<tr><td><code>desk.json</code></td><td>Places on the desk, the effect for all devices and the profiles</td></tr>
+<tr><td><code>fans.json</code></td><td>The fans that you control, with their speed or curve</td></tr>
+<tr><td><code>borrowed.json</code></td><td>Products that you turned on for OpenRGB's controllers</td></tr>
+<tr><td><code>settings.json</code></td><td>Notifications, updates, design, colors, tray panel, and whether you have seen the first guide</td></tr>
+<tr><td><code>update.json</code></td><td>The last version that you were told about, and the last one that was tried</td></tr>
+<tr><td><code>update.log</code></td><td>What the installer wrote during the last update</td></tr>
+<tr><td><code>updates\</code></td><td>The last download, until the next search</td></tr>
+</tbody>
+</table></div>
+<p>One line of the history has the time in Unix seconds, the device, the percentage, and 1 while it charges:</p>
+<pre>1798102800 3151:4015 82 0</pre>
+<p>Every file is written beside the old one first, so a crash never leaves half of it. A file that cannot be read is kept as <code>.json.broken</code>, and DeskHub starts with defaults for it.</p>
+<p>The start with Windows is not in these files. It is an entry in the <code>Run</code> key of your user in the registry.</p>
+
+<h2 id="delete">Back up or delete</h2>
+<ul>
+<li>To back up or move your data, quit DeskHub and copy the folder.</li>
+<li>To start fresh, quit DeskHub and delete the folder.</li>
+<li>The uninstaller asks whether to delete the data. It keeps it by default.</li>
+</ul>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>

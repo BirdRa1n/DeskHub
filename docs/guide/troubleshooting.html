@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troubleshooting | DeskHub</title>
+<meta name="description" content="Messages of DeskHub about devices, lights, fans, the helper and updates, and what to do about each.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/palettes.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<script src="../assets/art.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="../index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Troubleshooting</h1>
+<p>Find the message that you see. Most of them name the program or the step that is in the way.</p>
+</div>
+<div class="head-art" data-art="gamepad"></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<h2 id="devices">Devices</h2>
+<h3 id="missing">A device is not in the list</h3>
+<ol>
+<li>Connect it, and choose <strong>Search now</strong> or <strong>Read all now</strong>.</li>
+<li>Look under <strong>Unknown devices</strong> in the settings. Each entry says why it is there.</li>
+<li>Search it on the page <a href="../devices.html">Devices</a>.</li>
+</ol>
+<div class="table"><table>
+<thead><tr><th>Message</th><th>Reason</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>In use by another app</td><td>Another program opened the device for itself alone</td><td>Close that program, then choose <strong>Search again</strong></td></tr>
+<tr><td>Its battery cannot be read yet</td><td>No driver for its protocol. The Logitech G435 and the headsets with the receiver <code>040B:0897</code> are examples</td><td>Some still work through the drivers of the reference, on Windows</td></tr>
+<tr><td>No battery or lights found</td><td>Often a receiver without a device</td><td>Turn on the device that belongs to it</td></tr>
+</tbody>
+</table></div>
+<h3 id="level">The level is missing or old</h3>
+<div class="table"><table>
+<thead><tr><th>What you see</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td>Sleeping, seen at a time</td><td>Normal. Use the device, and the level updates</td></tr>
+<tr><td>Plugged in, with an old level</td><td>The device does not share its level on the cable</td></tr>
+<tr><td>Level not available, on a PlayStation controller</td><td>Over Bluetooth it shares the level only after Steam or a game asked for it. DeskHub does not ask, because that breaks the input of some older games</td></tr>
+<tr><td>The level moves in steps of 10%</td><td>The device does not report anything finer</td></tr>
+<tr><td>Learning</td><td>The estimate needs an hour of use and 10% of the battery, or 20% for devices with coarse steps</td></tr>
+<tr><td>An Xbox 360 controller has no level</td><td>Windows always reports 100% for it, so DeskHub leaves it out</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="lights">Lights</h2>
+<div class="table"><table>
+<thead><tr><th>Message</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>Lighting unavailable, in another app</td><td>Close the program that is named, and try again</td></tr>
+<tr><td>The lights did not change</td><td>The device did not accept the change. Choose <strong>Try again</strong>. DeskHub does not repeat it by itself on devices that remember their lights</td></tr>
+<tr><td>Follows the desk</td><td>One effect for all devices is on. Turn it off on the page Desk to choose for a single one</td></tr>
+<tr><td>The device does not answer yet. Is it awake?</td><td>Use the device. DeskHub looks again after 30 seconds</td></tr>
+<tr><td>The controllers of OpenRGB stopped</td><td>They ended unexpectedly. Try again, or connect the device again</td></tr>
+</tbody>
+</table></div>
+<h3 id="lights-not-moving">An effect does not move in step</h3>
+<p>Some devices run effects by themselves and do not know the others. See <a href="lights.html#two-kinds">Two kinds of devices</a>.</p>
+
+<h2 id="fans">Fans</h2>
+<div class="table"><table>
+<thead><tr><th>Message</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>Fans need a small service</td><td><a href="install.html#helper">Turn on the helper</a></td></tr>
+<tr><td>Only the graphics card is shown</td><td>Install the <a href="https://pawnio.eu">PawnIO</a> driver</td></tr>
+<tr><td>Another program is in use</td><td>Close the program that is named</td></tr>
+<tr><td>Can only be read on this computer</td><td>This board was not tried yet. See <a href="../contribute/drivers.html#board">how a board is added</a></td></tr>
+<tr><td>Back to the computer: a temperature cannot be read</td><td>Nothing. It is tried again after a minute</td></tr>
+<tr><td>Back to the computer: it stopped at that speed</td><td>Choose a higher speed</td></tr>
+<tr><td>Back to the computer: another program changed it</td><td>Close that program, then choose again</td></tr>
+<tr><td>Back to the computer: it did not take the speed</td><td>Choose again</td></tr>
+<tr><td>Full speed, because it is too hot</td><td>Let it cool down. Check the cooler if it comes back</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="helper">The helper</h2>
+<div class="table"><table>
+<thead><tr><th>Message</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>The service is of another version and must be updated</td><td>Choose <strong>Install again</strong>. Windows asks for your permission</td></tr>
+<tr><td>The service does not answer</td><td>Choose <strong>Install again</strong>. Meanwhile the computer runs all fans</td></tr>
+<tr><td>That did not work. Try again.</td><td>The installation of the service failed. If you said no to Windows, there is no message</td></tr>
+<tr><td>No lights that can be used here were found</td><td>For memory, install PawnIO. Graphics cards are lit only when their exact model is known</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="window">The window and updates</h2>
+<div class="table"><table>
+<thead><tr><th>Message</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>The background agent is not answering</td><td>Start DeskHub again. The window reconnects by itself</td></tr>
+<tr><td>This copy does not update itself</td><td>Only an installed copy does</td></tr>
+<tr><td>The last search did not work</td><td>Check the connection. It is tried again after an hour</td></tr>
+<tr><td>DeskHub could not be closed, in the installer</td><td>Quit DeskHub from its tray icon and try again</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="report">Report a problem</h2>
+<p>Open an <a href="https://github.com/BirdRa1n/DeskHub/issues">issue on GitHub</a> with your system, the name of the device and what you expected. If you can, add what these commands say. An installed copy has <code>hub-cli.exe</code> in its folder.</p>
+<pre>hub-cli list</pre>
+<pre>hub-cli devices</pre>
+<p>For fans, add <code>hub-cli fans</code>. Its last lines name the chip and the board. An issue is public, so look over the output before you send it.</p>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>

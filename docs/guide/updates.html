@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Updates | DeskHub</title>
+<meta name="description" content="How DeskHub finds, checks and installs a new version of itself.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/palettes.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js"></script>
+<script src="../assets/art.js" defer></script>
+<script src="../assets/diagrams.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to the text</a>
+<noscript><p style="padding:0 20px"><a href="../index.html">DeskHub documentation, all pages</a></p></noscript>
+<main class="main">
+<header class="head stage">
+<div>
+<h1>Updates</h1>
+<p>Once a day DeskHub looks for a new version. It installs nothing that the project did not sign.</p>
+</div>
+<div class="head-art"><svg viewBox="0 0 240 200" aria-hidden="true"><path class="art-body" d="M120 12L208 44V104C208 150 170 178 120 192C70 178 32 150 32 104V44Z"/><g class="art-lines"><path d="M120 12L208 44V104C208 150 170 178 120 192C70 178 32 150 32 104V44Z"/><path class="draw" pathLength="1" stroke-width="12" d="M80 104L110 134L164 76"/></g></svg></div>
+</header>
+<div class="sheet">
+<article class="text" id="text">
+<div class="note" data-icon="warning">
+<p>Only an installed copy updates itself. One that you started from a build folder says "This copy does not update itself". No release is published yet.</p>
+</div>
+
+<h2 id="install">Install a new version</h2>
+<ol class="steps">
+<li><p>DeskHub tells you about a new version once. You also see <strong>Update</strong> beside the settings.</p></li>
+<li><p>Open <strong>Settings</strong>, then <strong>Updates</strong>. It says what is new and how large the download is.</p></li>
+<li><p>Choose <strong>Install</strong>. The window closes and comes back in a few seconds.</p></li>
+</ol>
+<p>In a test on one computer it took 2 to 9 seconds from the button to the new version.</p>
+
+<h2 id="settings">Settings</h2>
+<dl class="terms">
+<dt>Search for updates automatically</dt><dd>On by default. Asks GitHub 30 seconds after the start and then once a day.</dd>
+<dt>Install updates automatically</dt><dd>Off by default. Installs only while the window is closed, and tries each version once. One that fails waits for you.</dd>
+<dt>Check now</dt><dd>Looks at once.</dd>
+</dl>
+
+<h2 id="checks">What is checked</h2>
+<figure class="demo" data-demo="update">
+<figcaption>Every check has to pass before the installer starts. Choose an attack to see where it ends.</figcaption>
+</figure>
+<p>This protects against changed files, also on GitHub itself. It does not protect against somebody who has the signing key, or against a program that already runs as you. <a href="../contribute/releases.html#key">How the key is kept</a></p>
+
+<h2 id="fails">When an update cannot finish</h2>
+<p>The installer replaces the folder that DeskHub runs from. It begins only when every file is free. If it cannot begin, it starts the old version again, and the settings say what went wrong. Its log is <code>update.log</code> in the <a href="privacy.html#where">data folder</a>.</p>
+
+<h2 id="helper">The helper</h2>
+<p>An update does not replace the helper, because that needs an administrator. If the new version needs a new one, the settings show <strong>Install again</strong>. Until then the computer runs the fans.</p>
+</article>
+</div>
+<footer class="foot">
+<p>DeskHub is free software under the <a href="https://github.com/BirdRa1n/DeskHub/blob/main/LICENSE">GPL-3.0</a>. It contains code of other projects, see <a href="https://github.com/BirdRa1n/DeskHub/blob/main/NOTICE">NOTICE</a>.</p>
+</footer>
+</main>
+</body>
+</html>
