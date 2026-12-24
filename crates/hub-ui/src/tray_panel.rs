@@ -325,7 +325,7 @@ impl Render for TrayPanel {
             .flex_1()
             .h_full()
             .px(px(17.))
-            .text_color(theme.accent)
+            .text_color(theme.quiet_accent)
             .font_weight(FontWeight::SEMIBOLD)
             .child(format!("Open {APP_NAME}"))
             .on_click(|_, window, cx| lead_to(None, window, cx));

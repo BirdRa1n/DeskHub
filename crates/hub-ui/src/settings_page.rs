@@ -428,7 +428,7 @@ fn thumbnail(design: Design, theme: Theme) -> Div {
                     .items_center()
                     .justify_between()
                     .child(entry(width, theme.text))
-                    .child(entry(0.24, theme.accent))
+                    .child(entry(0.24, theme.quiet_accent))
             };
             let alert = div()
                 .h(px(38.))

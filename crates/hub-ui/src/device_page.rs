@@ -335,7 +335,7 @@ impl Main {
         // Another range stretches the time. Its logarithm, so that this looks even.
         let span = toward((self.range.seconds() as f32).ln(), 0.0005);
         let chart = move |span: f32| Chart {
-            line: if low { theme.warning_strong } else { theme.accent },
+            line: if low { theme.warning_strong } else { theme.quiet_accent },
             samples,
             span: f64::from(span).exp(),
             now: end,

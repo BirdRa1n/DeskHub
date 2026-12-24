@@ -97,7 +97,8 @@ The values are in `crates/hub-ui/src/theme.rs`, for each palette and design, in 
 | `fill` | Quiet buttons, options and the empty part of a bar |
 | `border` | Edges of cards and controls, and lines between rows |
 | `text`, `text_muted` | Text, and what is less important |
-| `accent`, `on_accent` | The main action, a chosen option, bars and charts, and the text on them |
+| `accent`, `on_accent` | The main action, what is chosen or switched on, sliders and downloads, and the text on them. In Panel with Graphite it is the orange of the app icon |
+| `quiet_accent` | Levels, charts and icons. The same as `accent`, except in Panel with Graphite: there it stays gray, because a low battery is shown in a similar orange |
 | `warning`, `warning_subtle`, `on_warning` | What needs the user, the notice about it, and the text on that notice |
 | `warning_strong`, `warning_fill` | The bar and the chart of a low battery, and the empty part of that bar |
 | `charging` | The bar of a battery that charges |

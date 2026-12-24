@@ -170,7 +170,7 @@ impl Notice {
         let (background, border, text, tint) = if self.alert {
             (theme.warning_subtle, theme.warning_subtle, theme.on_warning, theme.warning_strong)
         } else {
-            (theme.surface, theme.border, theme.text, theme.accent)
+            (theme.surface, theme.border, theme.text, theme.quiet_accent)
         };
         card(theme)
             .flex()
@@ -358,7 +358,7 @@ pub fn level_bar(device: &DeviceState, theme: Theme) -> Div {
     let (color, empty) = match device.status {
         Status::Active if device.is_low() => (theme.warning_strong, theme.warning_fill),
         Status::Active if device.is_charging() => (theme.charging, theme.fill),
-        Status::Active => (theme.accent, theme.fill),
+        Status::Active => (theme.quiet_accent, theme.fill),
         _ => (theme.text_muted, theme.fill),
     };
     bar(percent, color, empty)

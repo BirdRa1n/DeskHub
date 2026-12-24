@@ -17,6 +17,9 @@ pub struct Tokens<C> {
     pub text_muted: C,
     pub accent: C,
     pub on_accent: C,
+    /// Levels, charts and icons. Not the accent where that is close to `warning_strong`, or a full
+    /// battery would look like a low one.
+    pub quiet_accent: C,
     pub warning: C,
     pub warning_subtle: C,
     pub on_warning: C,
@@ -47,6 +50,7 @@ impl<C> Tokens<C> {
             text_muted: both(self.text_muted, other.text_muted),
             accent: both(self.accent, other.accent),
             on_accent: both(self.on_accent, other.on_accent),
+            quiet_accent: both(self.quiet_accent, other.quiet_accent),
             warning: both(self.warning, other.warning),
             warning_subtle: both(self.warning_subtle, other.warning_subtle),
             on_warning: both(self.on_warning, other.on_warning),
@@ -92,6 +96,7 @@ impl Theme {
             text_muted: self.on_map,
             accent: text,
             on_accent: self.map,
+            quiet_accent: text,
             device_body,
             ..self
         }
@@ -156,6 +161,7 @@ impl Colors {
             text_muted: soft,
             accent: ink,
             on_accent: on_ink,
+            quiet_accent: ink,
             // What needs the user is told by an inverted notice.
             warning: ink,
             warning_subtle: ink,
@@ -180,8 +186,10 @@ impl Colors {
                 border: 0xE1E3E5,
                 text: 0x191B1E,
                 text_muted: 0x55595F,
-                accent: 0x2B2E33,
+                // The orange of the app icon, as dark as white text on it needs.
+                accent: 0xD73F11,
                 on_accent: 0xFFFFFF,
+                quiet_accent: 0x2B2E33,
                 warning: 0xB5301C,
                 warning_subtle: 0xFFD5CD,
                 on_warning: 0x4D130A,
@@ -201,8 +209,9 @@ impl Colors {
                 border: 0x383B3F,
                 text: 0xF4F5F6,
                 text_muted: 0xAEB3B9,
-                accent: 0xECEEF0,
-                on_accent: 0x17181A,
+                accent: 0xFF8974,
+                on_accent: 0x2A0A05,
+                quiet_accent: 0xECEEF0,
                 warning: 0xFF9C8A,
                 warning_subtle: 0x532119,
                 on_warning: 0xFFE1DB,
@@ -224,6 +233,7 @@ impl Colors {
                 text_muted: 0x505A7C,
                 accent: 0x2440D8,
                 on_accent: 0xFFFFFF,
+                quiet_accent: 0x2440D8,
                 warning: 0xB23A00,
                 warning_subtle: 0xFFDFC9,
                 on_warning: 0x4A1B00,
@@ -245,6 +255,7 @@ impl Colors {
                 text_muted: 0xA9B2D6,
                 accent: 0x7E95FF,
                 on_accent: 0x0A1030,
+                quiet_accent: 0x7E95FF,
                 warning: 0xFFA976,
                 warning_subtle: 0x4A2614,
                 on_warning: 0xFFE3D1,
@@ -266,6 +277,7 @@ impl Colors {
                 text_muted: 0x6B4E67,
                 accent: 0x812663,
                 on_accent: 0xFFFFFF,
+                quiet_accent: 0x812663,
                 warning: 0xA83A00,
                 warning_subtle: 0xFFD9C4,
                 on_warning: 0x4A1B00,
@@ -287,6 +299,7 @@ impl Colors {
                 text_muted: 0xCBAEC5,
                 accent: 0xF0A5D3,
                 on_accent: 0x3A0B2B,
+                quiet_accent: 0xF0A5D3,
                 warning: 0xFFB08A,
                 warning_subtle: 0x54281A,
                 on_warning: 0xFFE4D8,
@@ -308,6 +321,7 @@ impl Colors {
                 text_muted: 0x555F47,
                 accent: 0x46641A,
                 on_accent: 0xFFFFFF,
+                quiet_accent: 0x46641A,
                 warning: 0xA33B00,
                 warning_subtle: 0xE6DBFF,
                 on_warning: 0x2B1A5C,
@@ -329,6 +343,7 @@ impl Colors {
                 text_muted: 0xB4BFA3,
                 accent: 0xB9DB7E,
                 on_accent: 0x1B2A05,
+                quiet_accent: 0xB9DB7E,
                 warning: 0xFFB27A,
                 warning_subtle: 0x33285A,
                 on_warning: 0xEBE3FF,
@@ -385,11 +400,13 @@ mod tests {
             }
             // Bars, switches and the line of a chart.
             for ground in [c.background, c.surface, c.fill] {
-                let found = contrast(c.accent, ground);
-                assert!(
-                    found >= 3.,
-                    "{palette:?}, {design:?}, dark {dark}: accent on {ground:06X}: {found:.2}"
-                );
+                for color in [c.accent, c.quiet_accent] {
+                    let found = contrast(color, ground);
+                    assert!(
+                        found >= 3.,
+                        "{palette:?}, {design:?}, dark {dark}: {color:06X} on {ground:06X}: {found:.2}"
+                    );
+                }
             }
         }
     }

@@ -157,7 +157,7 @@ impl Plot {
             area.line_to(place(100., 0.));
             area.close();
             if let Ok(area) = area.build() {
-                window.paint_path(area, self.theme.accent.opacity(0.12));
+                window.paint_path(area, self.theme.quiet_accent.opacity(0.12));
             }
         }
         let mut stroke = |points: &[gpui::Point<Pixels>], width, dash: &[Pixels], color| {
@@ -181,7 +181,7 @@ impl Plot {
         if line.is_empty() {
             return;
         }
-        stroke(&line, 2.5, &[], self.theme.accent);
+        stroke(&line, 2.5, &[], self.theme.quiet_accent);
         if let Some(now) = self.now.map(f32::from) {
             let percent = speed_at(&self.line, now);
             stroke(&[place(now, 0.), place(now, percent)], 1., &[], self.theme.text_muted);

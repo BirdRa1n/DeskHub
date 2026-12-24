@@ -323,10 +323,10 @@ impl Main {
                 .when(selected, |s| s.font_weight(FontWeight::SEMIBOLD))
                 .child(touch(!selected, 8., theme))
                 .when(selected, |s| s.child(mark(spot.clone())))
-                .child(icon(glyph, 18., theme.accent).with_spring(
+                .child(icon(glyph, 18., theme.quiet_accent).with_spring(
                     "tint",
                     spring(selected),
-                    move |s, share| s.text_color(blend(theme.accent, theme.on_accent, share)),
+                    move |s, share| s.text_color(blend(theme.quiet_accent, theme.on_accent, share)),
                 ))
                 .child(div().flex_1().truncate().child(ink(label, theme.text, selected, theme)))
         };
@@ -751,7 +751,7 @@ impl Main {
             .border_color(theme.border)
             .bg(theme.surface)
             .child(touch(true, 16., theme))
-            .child(icon("bolt.svg", 16., theme.accent))
+            .child(icon("bolt.svg", 16., theme.quiet_accent))
             .child("Read all now")
             .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx)))
     }

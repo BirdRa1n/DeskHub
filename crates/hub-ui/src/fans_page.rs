@@ -893,7 +893,7 @@ impl Main {
             .size(px(POINT))
             .rounded(px(POINT / 2.))
             .border_2()
-            .border_color(theme.accent)
+            .border_color(if selected { theme.accent } else { theme.quiet_accent })
             .bg(if selected { theme.accent } else { theme.surface })
             .cursor_grab()
             .focus_visible(focus_ring(theme))
