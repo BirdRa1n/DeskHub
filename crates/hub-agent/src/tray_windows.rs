@@ -18,7 +18,7 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentThreadId, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Shell::{
-    DefSubclassProc, NIF_INFO, NIIF_RESPECT_QUIET_TIME, NIIF_WARNING, NIM_MODIFY,
+    DefSubclassProc, NIF_INFO, NIIF_INFO, NIIF_RESPECT_QUIET_TIME, NIIF_WARNING, NIM_MODIFY,
     NIN_BALLOONUSERCLICK, NOTIFYICONDATAW, SetWindowSubclass, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -99,13 +99,23 @@ pub fn watch_end(pid: u32) -> impl FnOnce(Duration) -> bool {
 }
 
 thread_local! {
-    static UI: RefCell<Option<Child>> = const { RefCell::new(None) };
     static STARTUP: RefCell<Option<CheckMenuItem>> = const { RefCell::new(None) };
+}
+
+static UI: Mutex<Option<Child>> = Mutex::new(None);
+
+fn is_running(ui: &mut Option<Child>) -> bool {
+    ui.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)))
+}
+
+/// Can be called from any thread.
+pub fn window_open() -> bool {
+    is_running(&mut UI.lock().unwrap())
 }
 
 enum Notifier {
     /// Notifications that arrived before the tray icon existed.
-    Waiting(Vec<(String, String)>),
+    Waiting(Vec<(String, String, bool)>),
     /// Window of the tray icon. An address, because window handles are not `Send`.
     Ready(usize),
 }
@@ -113,16 +123,16 @@ enum Notifier {
 static NOTIFIER: Mutex<Notifier> = Mutex::new(Notifier::Waiting(Vec::new()));
 
 /// Shows a Windows notification. Can be called from any thread.
-pub fn notify(title: &str, text: &str) {
+pub fn notify(title: &str, text: &str, warning: bool) {
     let window = match &mut *NOTIFIER.lock().unwrap() {
-        Notifier::Waiting(list) => return list.push((title.into(), text.into())),
+        Notifier::Waiting(list) => return list.push((title.into(), text.into(), warning)),
         Notifier::Ready(window) => *window as HWND,
     };
     let mut data = NOTIFYICONDATAW {
         cbSize: size_of::<NOTIFYICONDATAW>() as u32,
         hWnd: window,
         uFlags: NIF_INFO,
-        dwInfoFlags: NIIF_WARNING | NIIF_RESPECT_QUIET_TIME,
+        dwInfoFlags: if warning { NIIF_WARNING } else { NIIF_INFO } | NIIF_RESPECT_QUIET_TIME,
         ..Default::default()
     };
     copy_text(&mut data.szInfoTitle, title);
@@ -220,7 +230,7 @@ pub fn run() -> Result<()> {
     }
     let ready = Notifier::Ready(window as usize);
     if let Notifier::Waiting(list) = std::mem::replace(&mut *NOTIFIER.lock().unwrap(), ready) {
-        list.iter().for_each(|(title, text)| notify(title, text));
+        list.iter().for_each(|(title, text, warning)| notify(title, text, *warning));
     }
 
     // Both handlers run on this thread, inside DispatchMessage.
@@ -245,8 +255,10 @@ pub fn run() -> Result<()> {
 
     let result = message_loop();
     // Quitting the app closes its window too.
-    if let Some(mut ui) = UI.take() {
+    if let Some(mut ui) = UI.lock().unwrap().take() {
         let _ = ui.kill();
+        // The installer replaces its file as soon as this process ends.
+        let _ = ui.wait();
     }
     result
 }
@@ -275,18 +287,17 @@ fn message_loop() -> Result<()> {
 }
 
 fn open_ui() {
-    UI.with_borrow_mut(|ui| {
-        if ui.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None))) {
-            let id = ui.as_ref().map_or(0, Child::id);
-            // SAFETY: the callback matches and `id` is passed by value.
-            unsafe { EnumWindows(Some(raise), id as LPARAM) };
-            return;
-        }
-        match spawn_ui() {
-            Ok(child) => *ui = Some(child),
-            Err(error) => eprintln!("cannot open the window: {error:#}"),
-        }
-    });
+    let ui = &mut *UI.lock().unwrap();
+    if is_running(ui) {
+        let id = ui.as_ref().map_or(0, Child::id);
+        // SAFETY: the callback matches and `id` is passed by value.
+        unsafe { EnumWindows(Some(raise), id as LPARAM) };
+        return;
+    }
+    match spawn_ui() {
+        Ok(child) => *ui = Some(child),
+        Err(error) => eprintln!("cannot open the window: {error:#}"),
+    }
 }
 
 /// Brings the window of the process `id` to the front and stops looking.

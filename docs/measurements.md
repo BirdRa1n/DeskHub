@@ -2,6 +2,18 @@
 
 Reproduce with `scripts/measure.ps1` after `cargo build --release`. Results depend on the machine.
 
+## Updates, 2026-12-23
+
+Same machine. Release build, one reading each, with the server on this computer and without TLS.
+
+| Scenario | Private working set | Private commit |
+|---|---|---|
+| Agent before any search | 2.0 MB | 2.8 MB |
+| Agent after 4 searches | 3.0 MB | 4.2 MB |
+| Agent after 2 downloads of 7 MB | 2.8 MB | 3.9 MB |
+
+- An update takes 2 to 9 s from the button to the new version. Most of it is the window ending.
+
 ## Lighting, 2026-12-23
 
 Same machine and method, with no lights controlled.

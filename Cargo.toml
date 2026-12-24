@@ -17,6 +17,7 @@ hub-ipc = { path = "crates/hub-ipc" }
 hub-wdbm = { path = "crates/hub-wdbm" }
 hub-openrgb = { path = "crates/hub-openrgb" }
 hub-fans = { path = "crates/hub-fans" }
+hub-update = { path = "crates/hub-update" }
 
 anyhow = "1"
 gpui = "=0.3.0"

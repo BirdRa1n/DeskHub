@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{BatteryReading, Borrowed, Desk, HelperState, Lights, Outcome, Power, Settings};
+use crate::{
+    BatteryReading, Borrowed, Desk, HelperState, Lights, Outcome, Power, Settings, Update,
+};
 
 /// When a device that is running out should say so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,6 +175,7 @@ pub struct Snapshot {
     pub desk: Desk,
     pub settings: Settings,
     pub helper: HelperState,
+    pub update: Update,
 }
 
 #[cfg(test)]

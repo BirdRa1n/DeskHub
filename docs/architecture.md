@@ -82,6 +82,7 @@ crates/
   hub-ui/         GPUI
   hub-cli/        diagnostics
   hub-helper/     privileged service, optional
+  hub-update/     signed updates: search, download and check
 devices/          TOML tables: VID/PID to family, name, quirks (phase 1)
 docs/protocols/   one file per protocol, with origin and commit
 ```
@@ -123,9 +124,10 @@ One thread in the agent (`monitor.rs`) finds devices, reads them and sleeps in b
 The agent writes to `%LOCALAPPDATA%\deskhub` (`~/.local/state` on Linux, `Application Support` on macOS), or to `HUB_DATA_DIR` when set. A `batteryhub` folder from before the name changed is moved at the first start.
 
 - `devices.json`: last level, alert rule, chosen lights and what was learned about the battery of each device.
-- `settings.json`: which notifications are shown. The start with Windows is only in the registry.
+- `settings.json`: which notifications are shown, and whether updates are searched and installed. The start with Windows is only in the registry.
 - `desk.json`: places of the devices, the effect for all of them and the profiles.
 - `fans.json`: the fans that the user controls, with their speed or curve. All others are left to the computer.
+- `update.json`: the last version that was announced and the last one that was tried. `update.log` is from the installer, and `updates/` has the download until the next search.
 - `history.txt`: one line per sample, `<unix seconds> <device id> <percent> <charging>`. A sample is added when the level or the charging state changes, and at least once an hour. Samples older than 30 days are dropped.
 
 Plain files replace the SQLite of the original plan: a few dozen lines per device and day do not justify a C dependency in the resident process.
@@ -153,6 +155,18 @@ Low battery alerts use the tray icon, so they need no registration in the system
 - The licenses of the libraries are installed as `THIRD-PARTY.txt`.
 - The uninstaller also removes the helper, for which Windows asks for an administrator.
 - `AppId` in `installer/hub.iss` identifies the app across versions and must never change. A new product name also needs the old `Run` value and data folder to be moved.
+
+### Updates
+
+How releases are made and signed is in [releases.md](releases.md).
+
+- One thread in the agent (`updates.rs`) looks 30 s after the start and then once a day, also after sleep. An error is tried again after an hour, or later if the server asks for it.
+- It reads one small file from the latest release on GitHub. This does not count against the limits of GitHub's API. The request says only `DeskHub`: no version, no cookies and no sign-in.
+- WinHTTP does the transfer, so the agent carries no TLS library.
+- Nothing is installed until the user presses the button, unless they turned that on. Then it happens only while the window is closed, and once per version: one that fails waits for the user.
+- The installer replaces the folder that the agent runs from and starts the new one. After the button, the window comes back too. It begins only when every file is free, because it cannot bring back what it replaced. If it does not begin, it starts the old agent again.
+- Only installed copies do this. The uninstaller beside the program tells them apart.
+- The helper in `Program Files` is not replaced, as that needs an administrator. The window offers "Install again" when its protocol is another one.
 
 ### One device, several connections
 

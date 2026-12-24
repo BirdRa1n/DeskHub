@@ -45,8 +45,13 @@ pub fn watch_end(_: u32) -> impl FnOnce(Duration) -> bool {
     |_| true
 }
 
+/// The window is not watched here.
+pub fn window_open() -> bool {
+    false
+}
+
 /// Desktop notifications come with the Linux and macOS phase.
-pub fn notify(title: &str, text: &str) {
+pub fn notify(title: &str, text: &str, _warning: bool) {
     eprintln!("{title}: {text}");
 }
 

@@ -26,7 +26,9 @@ Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 powershell -ExecutionPolicy Bypass -File scripts\installer.ps1
 ```
 
-The result is in `target\installer`. It is not signed, so Windows SmartScreen can warn about it.
+The result is in `target\installer`. It has no Windows code signature, so SmartScreen can warn about it.
+
+Published versions update themselves from the releases of this repository. See [releases and updates](docs/releases.md).
 
 ## License
 

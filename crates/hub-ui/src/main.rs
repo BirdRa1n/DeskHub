@@ -11,6 +11,7 @@ mod lighting_page;
 mod settings_page;
 mod text_field;
 mod theme;
+mod update_section;
 mod widgets;
 mod wording;
 
@@ -43,7 +44,7 @@ const RECONNECT: Duration = Duration::from_secs(2);
 
 enum Agent {
     Connecting,
-    Connected(Snapshot),
+    Connected(Box<Snapshot>),
     Failed(SharedString),
 }
 
@@ -284,6 +285,11 @@ impl Main {
         let fans = item("nav-fans".into(), "Fans".into(), "fan.svg", on_fans)
             .on_click(cx.listener(|this, _, _, cx| this.show(Page::Fans, cx)));
         let settings = item("nav-settings".into(), "Settings".into(), "settings.svg", on_settings)
+            .when(self.snapshot().is_some_and(|s| s.update.found.is_some()), |s| {
+                s.child(
+                    div().flex_none().text_size(px(13.)).text_color(theme.accent).child("Update"),
+                )
+            })
             .on_click(cx.listener(|this, _, _, cx| this.show(Page::Settings, cx)));
         let mut devices = Vec::new();
         for device in self.devices() {

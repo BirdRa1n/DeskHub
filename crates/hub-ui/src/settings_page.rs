@@ -87,7 +87,7 @@ impl Main {
         .detach();
     }
 
-    fn change_settings(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
+    pub fn change_settings(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
         if self.settings.saving {
             return;
         }
@@ -216,6 +216,8 @@ impl Main {
             .flex_col()
             .child(heading("Settings"))
             .children(startup.map(|row| section("General").child(row)))
+            // Near the top, as the sidebar leads here when there is a new version.
+            .child(section("Updates").child(self.update_section(snapshot, theme, cx)))
             .children(
                 self.helper_row(snapshot, theme, cx)
                     .map(|row| section("Inside the computer").child(row)),

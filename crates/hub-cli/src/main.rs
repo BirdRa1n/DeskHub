@@ -31,6 +31,8 @@ const USAGE: &str = "usage: hub-cli <command>
   fan <id> <percent>          always the same speed
   fan <id> <sensor> <celsius>:<percent> <celsius>:<percent> [...]
              by a temperature, with 2 to 8 points
+  update     what is known about new versions of the app
+  update look|install         look for one now, or install the one that was found
   open       open the window
   shutdown   stop the running agent";
 
@@ -71,6 +73,12 @@ fn main() -> Result<()> {
         ["fan", id, ref mode @ ..] if !mode.is_empty() => {
             agent(&Request::SetFan { id: id.into(), mode: fan_mode(mode)? })
         }
+        ["update"] => {
+            println!("{:#?}", snapshot()?.update);
+            Ok(())
+        }
+        ["update", "look"] => agent(&Request::LookForUpdate),
+        ["update", "install"] => agent(&Request::InstallUpdate),
         ["open"] => agent(&Request::OpenWindow),
         ["shutdown"] => agent(&Request::Shutdown),
         _ => bail!("{USAGE}"),
@@ -168,7 +176,7 @@ fn fans() -> Result<()> {
 
 fn snapshot() -> Result<Snapshot> {
     match hub_ipc::call(&Request::Snapshot { after: None })? {
-        Response::Snapshot { snapshot, .. } => Ok(snapshot),
+        Response::Snapshot { snapshot, .. } => Ok(*snapshot),
         other => bail!("unexpected answer: {other:?}"),
     }
 }

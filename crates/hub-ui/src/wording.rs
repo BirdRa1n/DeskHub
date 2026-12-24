@@ -4,7 +4,7 @@ use gpui::SharedString;
 use hub_core::{
     BorrowedState, DeviceKind, DeviceState, Direction, Effect, Fan, FanFault, FanMode, FanReport,
     FanState, HelperState, LightStatus, Lighting, Lights, Link, Profile, Sensor, Snapshot, Status,
-    duration,
+    Update, UpdateStep, branding::APP_NAME, duration,
 };
 use jiff::{Timestamp, Zoned};
 
@@ -384,6 +384,41 @@ fn moment(at: u64, now: &Zoned) -> Option<String> {
     Some(at.strftime(format).to_string())
 }
 
+/// What is known about new versions: a title and a hint.
+pub fn update(update: &Update, current: &str, now: &Zoned) -> (String, String) {
+    let error = update.error.as_deref();
+    match (update.step, &update.found) {
+        (UpdateStep::Unavailable, _) => (
+            "This copy does not update itself".into(),
+            "Only an installed one does. Every version is on the page of the project.".into(),
+        ),
+        (UpdateStep::Checking, _) => ("Looking for a new version".into(), "One moment.".into()),
+        (UpdateStep::Downloading(percent), _) => {
+            ("Downloading the new version".into(), format!("{percent}%"))
+        }
+        (UpdateStep::Installing, _) => (
+            "Installing the new version".into(),
+            "This window closes and comes back in a few seconds.".into(),
+        ),
+        (UpdateStep::Idle, Some(found)) => {
+            let size = found.size as f64 / f64::from(1 << 20);
+            let hint = format!("You have {current}. The download has {size:.1} MB.");
+            let hint = error.map(|error| format!("{error} {hint}")).unwrap_or(hint);
+            (format!("{APP_NAME} {} is available", found.version), hint)
+        }
+        (UpdateStep::Idle, None) => {
+            let checked = update.checked_at.and_then(|at| moment(at, now));
+            match (error, checked) {
+                (Some(error), _) => ("The last search did not work".into(), error.into()),
+                (None, Some(at)) => {
+                    ("You have the newest version".into(), format!("{current}, checked {at}"))
+                }
+                (None, None) => (format!("You have version {current}"), "Not checked yet".into()),
+            }
+        }
+    }
+}
+
 pub fn overview(snapshot: &Snapshot) -> String {
     let attention = snapshot.devices.iter().filter(|d| d.needs_attention()).count();
     match attention {
@@ -462,6 +497,23 @@ mod tests {
         assert_eq!(say(Effect::Sparkle), format!("Board shows Breathe instead. {alone}"));
         assert_eq!(say(Effect::Wave), format!("Board uses its own colors. {alone}"));
         assert_eq!(say(Effect::Static), "The same on every device.");
+    }
+
+    #[test]
+    fn only_a_search_that_worked_says_newest() {
+        let now = at("2026-12-23T14:20[UTC]");
+        let mut u = Update { step: UpdateStep::Idle, ..Default::default() };
+        assert_eq!(update(&u, "0.1.0", &now).0, "You have version 0.1.0");
+        u.checked_at = Some(unix(&now));
+        let newest = ("You have the newest version".into(), "0.1.0, checked at 14:20".into());
+        assert_eq!(update(&u, "0.1.0", &now), newest);
+        u.error = Some("No connection.".into());
+        assert_eq!(update(&u, "0.1.0", &now).1, "No connection.");
+        let (version, notes) = ("0.2.0".into(), String::new());
+        u.found = Some(hub_core::NewVersion { version, size: 7 << 20, notes });
+        let (title, hint) = update(&u, "0.1.0", &now);
+        assert_eq!(title, "DeskHub 0.2.0 is available");
+        assert_eq!(hint, "No connection. You have 0.1.0. The download has 7.0 MB.");
     }
 
     #[test]
