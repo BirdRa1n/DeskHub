@@ -864,10 +864,10 @@ pub fn helper(snapshot: &Snapshot) -> Option<String> {
             };
             if !pawnio {
                 text += say!(
-                    " Memory needs the PawnIO driver too, from pawnio.eu.",
-                    " A memória também precisa do driver PawnIO, de pawnio.eu.",
-                    " La memoria también necesita el controlador PawnIO, de pawnio.eu.",
-                    " Für Arbeitsspeicher ist auch der PawnIO-Treiber von pawnio.eu nötig."
+                    " Memory and some motherboards need the PawnIO driver too, from pawnio.eu.",
+                    " A memória e algumas placas-mãe também precisam do driver PawnIO, de pawnio.eu.",
+                    " La memoria y algunas placas base también necesitan el controlador PawnIO, de pawnio.eu.",
+                    " Für Arbeitsspeicher und manche Mainboards ist auch der PawnIO-Treiber von pawnio.eu nötig."
                 );
             }
             text
@@ -1657,6 +1657,16 @@ mod tests {
         assert_eq!(overview(&snapshot), "All good.");
         snapshot.devices[0].apply(BatteryReading::fresh(Some(9), None), 1);
         assert_eq!(overview(&snapshot), "1 device needs attention.");
+    }
+
+    #[test]
+    fn says_that_motherboards_need_the_driver_too() {
+        let mut snapshot =
+            Snapshot { helper: HelperState::On { pawnio: false }, ..Default::default() };
+        let text = helper(&snapshot).unwrap();
+        assert!(text.contains("motherboards need the PawnIO driver"), "{text}");
+        snapshot.helper = HelperState::On { pawnio: true };
+        assert!(!helper(&snapshot).unwrap().contains("PawnIO"));
     }
 
     #[test]

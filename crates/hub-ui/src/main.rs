@@ -897,7 +897,11 @@ impl Main {
         if MAC && let Some(look) = &self.look {
             let [panel, stage] = LIGHTS_TOP;
             let top = between(panel, stage, look.stage());
+            // GPUI has this only there.
+            #[cfg(target_os = "macos")]
             window.set_traffic_light_position(point(px(LIGHTS), px(top)));
+            #[cfg(not(target_os = "macos"))]
+            let _ = (window, top);
         }
     }
 
