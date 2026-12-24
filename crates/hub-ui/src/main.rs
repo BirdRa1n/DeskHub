@@ -24,7 +24,10 @@ use gpui::{
     SharedString, Stateful, TitlebarOptions, Window, WindowBounds, WindowControlArea,
     WindowOptions, actions, div, prelude::*, px, size,
 };
-use hub_core::{AlertRule, DeviceState, Level, Sample, Snapshot, branding::APP_NAME};
+use hub_core::{
+    AlertRule, DeviceState, Level, Sample, Snapshot,
+    branding::{APP_ID, APP_NAME},
+};
 use hub_ipc::{Request, Response};
 use jiff::Zoned;
 
@@ -620,6 +623,8 @@ fn main() {
                 appears_transparent: OWN_TITLE_BAR,
                 ..Default::default()
             }),
+            // Linux finds the icon of the window by this name, see `assets/linux`.
+            app_id: Some(APP_ID.into()),
             ..Default::default()
         };
         let window = cx.open_window(options, |window, cx| cx.new(|cx| Main::new(window, cx)));

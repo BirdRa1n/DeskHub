@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=DeskHub
+Comment=Battery levels, lights and fans
+Exec=hub-ui
+Icon=deskhub
+Categories=Settings;HardwareSettings;
+StartupWMClass=deskhub
