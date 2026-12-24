@@ -236,7 +236,7 @@ At least 5 truly distinct visual directions, as navigable HTML. Each shows the s
 5. Per-user Windows installer and optional autostart.
 
 ### Phase 3: v0.2, fans and internal components
-`hub-helper` with PawnIO; sensors and fan curves; RAM (ENE) and GPU RGB. Fans are written, see [Fans](#fans); no motherboard is released for control yet. Read-only first: identify this motherboard's Super I/O and validate the sensors before allowing writes.
+`hub-helper` with PawnIO; sensors and fan curves; RAM (ENE) and GPU RGB. Fans are written, see [Fans](#fans); one motherboard is released for control. Read-only first: identify this motherboard's Super I/O and validate the sensors before allowing writes.
 
 ### Phase 4: v0.3, Linux and macOS
 - Linux: hidraw with udev rules, BlueZ, hwmon and i2c-dev, packages.

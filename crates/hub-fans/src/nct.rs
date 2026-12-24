@@ -67,7 +67,7 @@ const MODELS: [Model; 11] = [
 ];
 
 /// Boards where the control of the fans was checked, with their chip. All others are only read.
-const BOARDS: [(&str, &str, u16); 0] = [];
+const BOARDS: [(&str, &str, u16); 1] = [("ASRock", "B550M Legendary", 0xD42A)];
 
 const VENDOR: u16 = 0x5CA3;
 const COUNTERS: [u16; 7] = [0x4B0, 0x4B2, 0x4B4, 0x4B6, 0x4B8, 0x4BA, 0x4CC];

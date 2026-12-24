@@ -11,7 +11,7 @@ The motherboard and the processor need [PawnIO](https://pawnio.eu), which the us
 
 ## What may be changed
 
-- A motherboard fan only when the board **and** its chip are in `BOARDS` in `nct.rs`. Add one after reading it and trying each step on that hardware. All others are read only.
+- A motherboard fan only when the board **and** its chip are in `BOARDS` in `nct.rs`. Add one after reading it (`examples/sensors.rs`) and trying a fan (`examples/try_fan.rs`) on that hardware. All others are read only.
 - A graphics card fan when the driver gives a range for its speed and still controls the fan itself.
 - `hub-helper` takes a fan, a percentage or a curve, and a sensor, all by name. Never a register or a raw value. It checks them again, whoever asks.
 
@@ -46,4 +46,6 @@ The helper runs the curves itself, every 2 seconds, so they do not depend on the
 
 The tests use a simulated chip with banks, locks and faults, and cover every row of the table but the restart by Windows itself. The part for NVIDIA cards has no simulated driver.
 
-**Tested on hardware:** read only, on an ASRock B550M Legendary (NCT6796D-R, `D42A`) with a Ryzen 5 5600X and an RTX 5070. Three of the seven connectors have a fan, at about 2600, 1730 and 1800 rpm, steady over 20 seconds. The processor showed 66 to 67 °C and the board 39 °C, not compared with another program yet. The card agrees with `nvidia-smi`, which asks the same driver. No speed was changed yet.
+**Tested on hardware:** on an ASRock B550M Legendary (NCT6796D-R, `D42A`) with a Ryzen 5 5600X and an RTX 5070. Three of the seven connectors have a fan, at about 2600, 1730 and 1800 rpm, steady over 20 seconds. The processor showed 66 to 67 °C and the board 39 °C, not compared with another program yet. The card agrees with `nvidia-smi`, which asks the same driver.
+
+On that board, connector 5 was set from 100% to 70% for 12 seconds with `examples/try_fan.rs`: it slowed from about 1800 to 1430 rpm, and was back at 100% and 1800 rpm within 4 seconds of being given back. The other connectors use the same steps but were not tried. Curves, the installed service, sleep, a crash and the fans of graphics cards were not tried on hardware either.
