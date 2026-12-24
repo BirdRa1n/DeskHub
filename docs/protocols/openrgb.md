@@ -26,9 +26,8 @@ To update: copy the files again from a newer commit, and change the commit here 
 
 **Tested on hardware:** four ENE memory modules (DDR4) on an ASRock B550M were found, and all four showed the chosen color. The other effects were not tried. A search takes a few seconds with `timeBeginPeriod(1)`, and about a minute without it. Graphics cards: not tested.
 
+On an ASUS PRIME X470-PRO with four Asgard DDR4 modules (two `VMA45UG-MEC1U2AV5`, two `VAM4UX32C188G-DVALWN`), all four modules and the board were found, and its owner saw the lights of both change from the app. Which effects were tried was not noted. ASUS Armoury Crate was removed first.
+
 ## Seen, but without lights here
 
-Read on a computer of a user, without sending anything to the parts:
-
-- **Gigabyte GeForce RTX 4060, `10DE:2882 1458:410A`:** not in the list, whose only RTX 4060 of this maker is the Gaming OC (`4109`). A [request to OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/work_items/4665) names the same numbers as the AERO OC. The address of its lights is not known, so it is not touched.
-- **ASUS PRIME X470-PRO:** no USB device of ASUS, so its lights are expected on the bus that needs PawnIO, which was not installed. Not tried. `LightingService` of ASUS Armoury Crate was running, and `programs.rs` does not know it as a program that controls the same lights.
+- **Gigabyte GeForce RTX 4060 AERO OC, `10DE:2882 1458:410A`:** not in the list. A file in the [forum of SignalRGB](https://forum.signalrgb.com/t/gigabyte-nvidia-geforce-rtx-4060-gaming-oc/2113) names `0x55`, as for the Gaming OC. On one card the check of `GigabyteRGBFusionGPUController` failed there. The lights of that card are dark and the program of Gigabyte does not reach their chip either (`GetFWVersion probe fail`), so the card may be faulty and the address stays unconfirmed.
