@@ -5,7 +5,7 @@ The window should look at home on Windows first. On macOS it uses the same layou
 ## Decisions
 
 - **Two designs for the window**, chosen in the settings. *Panel* shows every device in one list, with a sidebar. *Stage* shows one device at a time and fills the window. Both show the same data and use the same colors.
-- **Four palettes**, chosen in the settings: Graphite (the default), Cobalt, Plum and Moss. Each has a light and a dark form, and the system decides which one is used.
+- **24 themes**, chosen in the settings: Graphite is the default, and the last one is made from a color of the user. Each has a light and a dark form. The system decides which one is used, unless the user chose one. Six grounds go with any theme.
 - **A guide at the first start**, in the window itself, so it is the same on every system.
 - **A tray panel** that can be turned on in the settings: a click on the icon beside the clock opens a small panel, a double click the window.
 
@@ -17,7 +17,7 @@ The window should look at home on Windows first. On macOS it uses the same layou
 | Guide of the first start | Done, seen only on macOS with made-up devices |
 | Tray panel | Done, but its icon is only on Windows, where nobody tried it yet |
 
-Panel and Stage were seen on macOS with made-up devices, in light and dark and in the smallest window. Nobody tried them on Windows or with real devices yet.
+Panel and Stage were seen on macOS with made-up devices, in light and dark and in the smallest window, before the themes were added. With them they were used on one computer with Windows 11 and real devices.
 
 ## Panel and Stage
 
@@ -96,11 +96,11 @@ Linux takes the icon by its name, `deskhub`, from `assets/linux/deskhub.desktop`
 
 ## Tokens
 
-The values are in `crates/hub-ui/src/theme.rs`, for each palette and design, in light and in dark. A test there checks the contrast of all of them.
+The values are in `crates/hub-ui/src/theme.rs`, in light and in dark. Four palettes have every value written down. The others are made from six colors, see `Base` there, and a value moves toward black or white until it can be read. A test checks the contrast of all of them.
 
 | Token | Use |
 |---|---|
-| `background` | Behind everything. In Stage it has the color of the palette |
+| `background` | Behind everything. In Stage also behind what Panel puts on cards |
 | `sidebar` | The sidebar of Panel |
 | `surface` | Cards and rows |
 | `fill` | Quiet buttons, options and the empty part of a bar |

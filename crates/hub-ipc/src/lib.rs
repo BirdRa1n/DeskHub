@@ -10,7 +10,7 @@ pub mod window;
 use anyhow::{Context, Result, bail};
 use hub_core::{
     AlertRule, FanMode, FanReport, FanRule, HelperState, Lighting, Place, Sample, Settings,
-    Snapshot, branding::APP_ID,
+    Snapshot, Unit, branding::APP_ID,
 };
 pub use interprocess::local_socket::{Listener, Stream};
 use interprocess::local_socket::{ListenerOptions, Name, prelude::*};
@@ -64,6 +64,8 @@ pub enum Request {
     /// Fans and temperatures as they are now. Reads them each time, so ask only while someone
     /// looks.
     Fans,
+    /// Load, temperatures and room of the parts of the computer. Reads them each time too.
+    Computer,
     SetFan {
         id: String,
         mode: FanMode,
@@ -106,6 +108,7 @@ pub enum Response {
         /// What the user chose. All other fans are left to the computer.
         rules: Vec<FanRule>,
     },
+    Computer(Vec<Unit>),
     /// `None` where it cannot be changed from here.
     Startup(Option<bool>),
     Ok,

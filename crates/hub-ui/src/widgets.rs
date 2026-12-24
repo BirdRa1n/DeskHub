@@ -5,8 +5,8 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
-    AnimationExt, AnyElement, App, Bounds, BoxShadow, ContentMask, DispatchPhase, Div, Empty,
-    FontWeight, Hitbox, HitboxBehavior, Hsla, MouseButton, MouseDownEvent, MouseExitEvent,
+    AnimationExt, AnyElement, App, Background, Bounds, BoxShadow, ContentMask, DispatchPhase, Div,
+    Empty, FontWeight, Hitbox, HitboxBehavior, Hsla, MouseButton, MouseDownEvent, MouseExitEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, Role, SharedString, Stateful, StyleRefinement, Svg,
     Toggled, Window, canvas, div, fill, point, prelude::*, px, relative, svg,
 };
@@ -50,7 +50,7 @@ pub fn control(id: impl Into<SharedString>, label: SharedString, theme: Theme) -
 }
 
 pub fn button(id: &'static str, label: &'static str, theme: Theme) -> Stateful<Div> {
-    pill(id, label, theme).bg(theme.accent).text_color(theme.on_accent)
+    pill(id, label, theme).bg(theme.vivid()).text_color(theme.on_accent)
 }
 
 /// For what is not the main action.
@@ -293,7 +293,39 @@ impl RenderOnce for Room {
 /// In the Stage everything is on the same ground, so there it has no edge.
 pub fn card(theme: Theme) -> Div {
     let edge = if theme.is_stage() { theme.surface } else { theme.border };
-    div().bg(theme.surface).border_1().border_color(edge).rounded(px(14.))
+    div()
+        .bg(theme.surface)
+        .border_1()
+        .border_color(edge)
+        .rounded(px(16.))
+        .when(!theme.is_stage(), |s| s.shadow(lifted()))
+}
+
+/// The shadow of what lies on the ground of the window.
+pub fn lifted() -> Vec<BoxShadow> {
+    let shadow = |down, blur, spread, strength| BoxShadow {
+        color: gpui::black().opacity(strength),
+        offset: point(px(0.), px(down)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
+    };
+    vec![shadow(1., 2., 0., 0.05), shadow(8., 20., -6., 0.1)]
+}
+
+/// An icon on a round ground in the color of the palette.
+pub fn chip(glyph: &'static str, size: f32, theme: Theme) -> Div {
+    let tint = theme.tint();
+    square(size).bg(theme.tinted(tint)).child(icon(glyph, size * 0.55, tint))
+}
+
+/// The sign of the app, in the accent itself.
+pub fn logo(size: f32, theme: Theme) -> Div {
+    square(size).bg(theme.vivid()).child(icon("device.svg", size * 0.55, theme.on_accent))
+}
+
+fn square(size: f32) -> Div {
+    div().flex().flex_none().items_center().justify_center().size(px(size)).rounded(px(size * 0.32))
 }
 
 /// Rows that belong together: one card, with a line between them.
@@ -324,7 +356,7 @@ pub fn drawing(device: &DeviceState, width: f32, height: f32, theme: Theme) -> D
 /// The drawing with more on top, placed by fractions of its size.
 pub fn drawing_of(kind: DeviceKind, width: f32, height: f32, top: Vec<Div>, theme: Theme) -> Div {
     let frame = div().flex().flex_none().items_center().justify_center().w(px(width)).h(px(height));
-    let Some((_, _, ratio)) = assets::drawing(kind) else {
+    let Some(assets::Drawing { ratio, .. }) = assets::drawing(kind) else {
         return frame.child(icon(assets::icon(kind), height.min(28.), theme.text_muted));
     };
     let (w, h) =
@@ -334,13 +366,18 @@ pub fn drawing_of(kind: DeviceKind, width: f32, height: f32, top: Vec<Div>, them
 
 /// The layers of a drawing, for a box with its proportions.
 pub fn art(kind: DeviceKind, theme: Theme) -> Vec<Svg> {
-    let layer = |path, color| svg().path(path).absolute().inset_0().size_full().text_color(color);
     match assets::drawing(kind) {
-        Some((body, lines, _)) => {
-            vec![layer(body, theme.device_body), layer(lines, theme.text_muted)]
-        }
+        Some(drawing) => vec![
+            layer(drawing.body, theme.device_body),
+            layer(drawing.shade, gpui::black()),
+            layer(drawing.lines, theme.text_muted),
+        ],
         None => vec![layer(assets::icon(kind), theme.text_muted)],
     }
+}
+
+fn layer(path: &'static str, color: Hsla) -> Svg {
+    svg().path(path).absolute().inset_0().size_full().text_color(color)
 }
 
 /// So close to the right number, one on its way to it is there.
@@ -351,6 +388,11 @@ pub fn percent(percent: u8) -> impl IntoElement {
     div().with_spring("percent", toward(percent.into(), REST_PERCENT), |s, percent| {
         s.child(format!("{}%", percent.round() as u8))
     })
+}
+
+/// The level of a device, which is an old one where `level_color` is muted.
+pub fn level_now(device: &DeviceState) -> Option<impl IntoElement> {
+    device.level.map(|level| percent(level.percent))
 }
 
 pub fn level_bar(device: &DeviceState, theme: Theme) -> Div {
@@ -413,7 +455,7 @@ pub fn glide(
     chosen: impl Into<SharedString>,
     spot: Spot,
     corner: f32,
-    color: Hsla,
+    color: Background,
 ) -> impl IntoElement {
     let chosen = chosen.into();
     let paint = move |area: Bounds<Pixels>, (): (), window: &mut Window, cx: &mut App| {
@@ -475,7 +517,7 @@ pub fn choices(
     };
     let key = chosen.map_or(String::new(), |i| i.to_string());
     into.child(canvas(|_, _, _| {}, paint).absolute().inset_0())
-        .child(glide(id, key, spot, corner, theme.accent))
+        .child(glide(id, key, spot, corner, theme.vivid()))
         .children(options)
 }
 

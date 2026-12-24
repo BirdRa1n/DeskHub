@@ -2,19 +2,22 @@
 
 use gpui::{
     BoxShadow, Context, Div, FontWeight, KeyDownEvent, MouseButton, Role, SharedString, anchored,
-    deferred, div, linear_color_stop, linear_gradient, point, prelude::*, px, relative,
+    deferred, div, point, prelude::*, px, relative,
 };
 use hub_core::{
-    Borrowed, BorrowedState, Design, DeviceKind, DeviceState, HelperState, Language, Palette,
-    Settings, Snapshot, branding::APP_NAME, say,
+    Borrowed, BorrowedState, Design, DeviceKind, DeviceState, Ground, HelperState, Language, Mode,
+    Palette, Rgb, Settings, Snapshot, branding::APP_NAME, say,
 };
 use hub_ipc::{Request, Response};
 
-use crate::theme::{Theme, swatch};
+use crate::lighting_page::swatches;
+use crate::theme::{Paint, Theme};
+use crate::theme_row::ThemeRow;
 use crate::widgets::{
-    caption, control, drawing_of, group, icon, quiet_button, settings_row, small, switch, touch,
+    caption, control, drawing_of, group, icon, option, quiet_button, segments, settings_row, small,
+    switch, touch,
 };
-use crate::{Agent, HAS_TRAY, Main, assets, muted, wording};
+use crate::{Agent, Drag, HAS_TRAY, Main, assets, muted, wording};
 
 /// How wide the list of the languages is.
 const LIST: f32 = 200.;
@@ -46,6 +49,7 @@ pub struct SettingsEditor {
     pub languages: Option<usize>,
     /// How much of a new version was there the last time, for the bar that closes after it.
     pub downloaded: u8,
+    pub themes: ThemeRow,
 }
 
 impl SettingsEditor {
@@ -214,7 +218,7 @@ impl Main {
             let (name, hint) = wording::design(design);
             let small_theme = match &self.look {
                 Some(look) => look.colors_of(design),
-                None => Theme::new(current.palette, design, self.appearance),
+                None => Theme::new(Paint::new(&current, self.appearance), design),
             };
             let edge = if selected { theme.accent } else { theme.border };
             let mark = div().size(px(8.)).rounded(px(4.)).when(selected, |s| s.bg(theme.accent));
@@ -269,61 +273,66 @@ impl Main {
         div().flex().gap(px(12.)).px(px(edge)).py(px(14.)).children(choices)
     }
 
-    pub fn palettes(&self, current: Palette, theme: Theme, cx: &mut Context<Self>) -> Div {
-        let choices = Palette::ALL.map(|palette| {
-            let selected = palette == current;
-            let label = wording::palette(palette);
-            let [left, right] = swatch(palette);
-            let (left, right) = (linear_color_stop(left, 0.499), linear_color_stop(right, 0.501));
-            control(label, label.into(), theme)
-                .role(Role::RadioButton)
-                .aria_selected(selected)
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(6.))
-                .h(px(36.))
-                .pl(px(1.))
-                .pr(px(8.))
-                .rounded(px(18.))
-                .border_color(gpui::transparent_black())
-                .bg(theme.surface)
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(touch(!selected, 18., theme))
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .p(px(2.))
-                        .rounded(px(16.))
-                        .border_2()
-                        .border_color(if selected { theme.accent } else { theme.surface })
-                        .child(
-                            div()
-                                .size(px(24.))
-                                .rounded(px(12.))
-                                .bg(linear_gradient(90., left, right)),
-                        ),
-                )
-                .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.change_settings(|s| s.palette = palette, cx);
-                }))
+    /// An own color for the window. Closed while a ready theme is chosen.
+    pub fn accent_row(&self, current: Settings, theme: Theme, cx: &mut Context<Self>) -> Div {
+        let [_, r, g, b] = current.accent.to_be_bytes();
+        let color = Rgb(r, g, b);
+        let dots = swatches(color, 28., Self::pick_accent, theme, cx);
+        settings_row(say!("Your color", "Sua cor", "Tu color", "Eigene Farbe"), None, theme)
+            .flex_wrap()
+            .child(dots)
+            .child(self.hue_bar(color, Drag::Accent, theme, cx).w(px(180.)).flex_none())
+    }
+
+    pub fn pick_accent(&mut self, color: Rgb, cx: &mut Context<Self>) {
+        self.change_settings(|s| s.accent = number(color), cx);
+    }
+
+    /// Only here, while the mouse still moves.
+    pub fn show_accent(&mut self, color: Rgb, cx: &mut Context<Self>) {
+        if let Agent::Connected(snapshot) = &mut self.agent {
+            snapshot.settings.accent = number(color);
+            cx.notify();
+        }
+    }
+
+    pub fn mode_row(&self, current: Settings, theme: Theme, cx: &mut Context<Self>) -> Div {
+        let options = Mode::ALL.map(|mode| {
+            option(wording::mode(mode), mode == current.mode, theme).on_click(
+                cx.listener(move |this, _, _, cx| this.change_settings(|s| s.mode = mode, cx)),
+            )
         });
+        let chosen = Mode::ALL.iter().position(|mode| *mode == current.mode);
         settings_row(
-            say!("Colors", "Cores", "Colores", "Farben"),
-            Some(
-                say!(
-                    "Light or dark follows the system",
-                    "Claro ou escuro segue o sistema",
-                    "Claro u oscuro según el sistema",
-                    "Hell oder dunkel folgt dem System"
-                )
-                .into(),
-            ),
+            say!("Light or dark", "Claro ou escuro", "Claro u oscuro", "Hell oder dunkel"),
+            None,
             theme,
         )
-        .child(div().flex().flex_none().gap(px(4.)).children(choices))
+        .child(segments("mode", chosen, options, theme))
+    }
+
+    fn ground_row(&self, current: Settings, theme: Theme, cx: &mut Context<Self>) -> Div {
+        let options = Ground::ALL.map(|ground| {
+            option(wording::ground(ground), ground == current.ground, theme).px(px(0.)).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.change_settings(|s| s.ground = ground, cx);
+                }),
+            )
+        });
+        let chosen = Ground::ALL.iter().position(|ground| *ground == current.ground);
+        let columns = if self.page_width() > 700. { 6 } else { 3 };
+        let grid = div().grid().grid_cols(columns).gap(px(7.));
+        block(
+            say!("Background", "Fundo", "Fondo", "Hintergrund"),
+            Some(say!(
+                "Goes with any theme",
+                "Combina com qualquer tema",
+                "Combina con cualquier tema",
+                "Passt zu jedem Design"
+            )),
+            theme,
+        )
+        .child(crate::widgets::choices(grid, "ground", chosen, options, 9., theme))
     }
 
     /// A choice that is on or off.
@@ -341,7 +350,12 @@ impl Main {
         settings_row(label, hint, theme).child(switch)
     }
 
-    fn language_row(&self, current: Option<Language>, theme: Theme, cx: &mut Context<Self>) -> Div {
+    pub fn language_row(
+        &self,
+        current: Option<Language>,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let label = say!("Language", "Idioma", "Idioma", "Sprache");
         let shown = language_name(current);
         let open = self.settings.languages;
@@ -625,7 +639,12 @@ impl Main {
                 .child(rows.flex_1().min_w_0())
         };
         let mut appearance =
-            vec![self.designs(settings, theme, cx), self.palettes(settings.palette, theme, cx)];
+            vec![self.palettes(settings, theme, cx), self.mode_row(settings, theme, cx)];
+        if settings.palette == Palette::Custom {
+            appearance.insert(1, self.accent_row(settings, theme, cx));
+        }
+        appearance.push(self.ground_row(settings, theme, cx));
+        appearance.push(self.designs(settings, theme, cx));
         appearance.extend(self.tray_row(settings, theme, cx));
         let mut general = vec![self.language_row(settings.language, theme, cx)];
         general.extend(self.startup_row(theme, cx));
@@ -674,6 +693,60 @@ impl Main {
             )
             .child(section(say!("About", "Sobre", "Acerca de", "Info"), vec![about]))
     }
+}
+
+fn number(color: Rgb) -> u32 {
+    u32::from_be_bytes([0, color.0, color.1, color.2])
+}
+
+/// A setting whose choices need the whole width, below its name.
+fn block(label: &'static str, hint: Option<&'static str>, theme: Theme) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(12.))
+        .px(px(if theme.is_stage() { 0. } else { 18. }))
+        .py(px(14.))
+        .child(
+            div()
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(label))
+                .children(hint.map(|hint| small(hint, theme))),
+        )
+}
+
+/// What shows a theme where it is chosen.
+pub fn sample(theme: Theme) -> Div {
+    let bar =
+        |width: f32, color| div().flex_none().w(px(width)).h(px(5.)).rounded(px(2.5)).bg(color);
+    let dot = |color| div().flex_none().size(px(9.)).rounded(px(4.5)).bg(color);
+    let card = div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .flex_col()
+        .justify_between()
+        .p(px(8.))
+        .rounded(px(7.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.surface)
+        .child(bar(46., theme.text))
+        .child(bar(28., theme.text_muted))
+        .child(div().flex().gap(px(4.)).children(
+            [theme.quiet_accent, theme.charging, theme.warning_strong, theme.fill].map(dot),
+        ));
+    div()
+        .flex()
+        .gap(px(6.))
+        .h(px(66.))
+        .p(px(6.))
+        .rounded(px(9.))
+        .overflow_hidden()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.backdrop())
+        .child(div().flex_none().w(px(22.)).rounded(px(6.)).bg(theme.vivid()))
+        .child(card)
 }
 
 /// The window in small, in the colors that it would have.

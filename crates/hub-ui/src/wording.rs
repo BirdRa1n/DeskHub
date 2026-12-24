@@ -5,8 +5,8 @@ use std::sync::OnceLock;
 use gpui::SharedString;
 use hub_core::{
     BorrowedState, Design, Desk, DeviceKind, DeviceState, Direction, Effect, Fan, FanFault,
-    FanMode, FanReport, FanRule, FanState, HelperState, Language, LightStatus, Lighting, Lights,
-    Link, Palette, Profile, Sensor, Settings, Snapshot, Status, Update, UpdateStep,
+    FanMode, FanReport, FanRule, FanState, Ground, HelperState, Language, LightStatus, Lighting,
+    Lights, Link, Mode, Palette, Profile, Sensor, Settings, Snapshot, Status, Update, UpdateStep,
     branding::APP_NAME, duration, local_name, say,
 };
 use jiff::{Timestamp, Zoned};
@@ -129,6 +129,20 @@ pub fn summary(device: &DeviceState, now: &Zoned) -> String {
     }
 }
 
+/// The level where there is room for a few letters, and whether it is on its cable.
+pub fn level(device: &DeviceState) -> Option<String> {
+    device.level?;
+    Some(match device.link {
+        Link::Usb => format!("{} {}", "USB", last_level(device)),
+        _ => last_level(device),
+    })
+}
+
+/// Also one from before.
+pub fn last_level(device: &DeviceState) -> String {
+    device.level.map(|l| format!("{}%", l.percent)).unwrap_or_default()
+}
+
 /// The state for the tray panel, where the level stands beside it.
 pub fn brief(device: &DeviceState, now: &Zoned) -> String {
     let left = device.power.use_left.filter(|_| device.status == Status::Active);
@@ -172,9 +186,7 @@ pub fn lights_now(desk: &Desk, devices: &[DeviceState]) -> Option<String> {
     Some(match (profile, desk.shared) {
         (Some(profile), _) => profile.name.clone(),
         (None, Some(shared)) => effect(shared.effect).into(),
-        (None, None) => {
-            say!("Each its own", "Cada um com a sua", "Cada uno con la suya", "Jedes eigene").into()
-        }
+        (None, None) => say!("Each its own", "Individuais", "Individuales", "Jedes eigene").into(),
     })
 }
 
@@ -598,6 +610,52 @@ pub fn palette(palette: Palette) -> &'static str {
         Palette::Cobalt => say!("Cobalt", "Cobalto", "Cobalto", "Kobalt"),
         Palette::Plum => say!("Plum", "Ameixa", "Ciruela", "Pflaume"),
         Palette::Moss => say!("Moss", "Musgo", "Musgo", "Moos"),
+        Palette::Amber => say!("Amber", "Âmbar", "Ámbar", "Bernstein"),
+        Palette::Forest => say!("Forest", "Floresta", "Bosque", "Wald"),
+        Palette::Electric => {
+            say!("Electric blue", "Azul elétrico", "Azul eléctrico", "Elektrischblau")
+        }
+        Palette::Sky => say!("Sky", "Céu", "Cielo", "Himmel"),
+        Palette::Lavender => say!("Lavender", "Lavanda", "Lavanda", "Lavendel"),
+        Palette::Coral => say!("Coral", "Coral", "Coral", "Koralle"),
+        Palette::Sepia => say!("Sepia", "Sépia", "Sepia", "Sepia"),
+        // These are names.
+        Palette::Dracula => "Dracula",
+        Palette::Nord => "Nord",
+        Palette::Synthwave => "Synthwave",
+        Palette::Coffee => say!("Coffee", "Café", "Café", "Kaffee"),
+        Palette::Sakura => "Sakura",
+        Palette::Ocean => say!("Ocean", "Oceano", "Océano", "Ozean"),
+        Palette::Mint => say!("Mint", "Menta", "Menta", "Minze"),
+        Palette::Sunset => say!("Sunset", "Pôr do sol", "Atardecer", "Sonnenuntergang"),
+        Palette::Cherry => say!("Cherry", "Cereja", "Cereza", "Kirsche"),
+        Palette::Tokyo => "Tokyo Night",
+        Palette::Solarized => "Solarized",
+        Palette::Neon => "Neon",
+        Palette::Custom => say!("Your color", "Sua cor", "Tu color", "Eigene Farbe"),
+    }
+}
+
+pub fn mode(mode: Mode) -> &'static str {
+    match mode {
+        Mode::System => {
+            say!("As the system", "Como o sistema", "Como el sistema", "Wie das System")
+        }
+        Mode::Light => say!("Light", "Claro", "Claro", "Hell"),
+        Mode::Dark => say!("Dark", "Escuro", "Oscuro", "Dunkel"),
+    }
+}
+
+pub fn ground(ground: Ground) -> &'static str {
+    match ground {
+        Ground::Palette => say!("Of the theme", "Do tema", "Del tema", "Vom Design"),
+        Ground::Neutral => say!("Neutral", "Neutro", "Neutro", "Neutral"),
+        Ground::Warm => say!("Warm", "Quente", "Cálido", "Warm"),
+        Ground::Cool => say!("Cool", "Frio", "Frío", "Kühl"),
+        Ground::Tinted => say!("Tinted", "Colorido", "Teñido", "Getönt"),
+        Ground::Contrast => {
+            say!("High contrast", "Alto contraste", "Alto contraste", "Hoher Kontrast")
+        }
     }
 }
 
@@ -852,6 +910,8 @@ pub fn kind(kind: DeviceKind) -> &'static str {
         DeviceKind::Graphics => {
             say!("Graphics card", "Placa de vídeo", "Tarjeta gráfica", "Grafikkarte")
         }
+        DeviceKind::Cooler => say!("Cooler", "Cooler", "Ventilador", "Kühler"),
+        DeviceKind::Strip => say!("Light strip", "Fita de LED", "Tira de LED", "LED-Streifen"),
         DeviceKind::Other => say!("Device", "Dispositivo", "Dispositivo", "Gerät"),
     }
 }
@@ -1290,7 +1350,7 @@ pub fn weekday(at: &Zoned) -> &'static str {
 }
 
 /// With one digit behind the point, which is a comma outside of English.
-fn decimal(number: f64) -> String {
+pub fn decimal(number: f64) -> String {
     let text = format!("{number:.1}");
     if Language::current() == Language::English { text } else { text.replace('.', ",") }
 }
@@ -1627,9 +1687,14 @@ mod tests {
         let read = at("2026-12-23T12:20[UTC]").timestamp().as_second() as u64;
         d.apply(BatteryReading::fresh(Some(64), Some(false)), read);
         assert_eq!(summary(&d, &now), "Wireless");
+        d.power.use_left = Some(7200);
+        assert_eq!(summary(&d, &now), "Wireless, about 2 h left");
+        assert_eq!(level(&d).unwrap(), "64%");
+        d.power.use_left = None;
         d.link = Link::Usb;
         d.apply(BatteryReading::fresh(Some(64), Some(true)), read);
         assert_eq!(summary(&d, &now), "On the USB cable, charging");
+        assert_eq!(level(&d).unwrap(), "USB 64%");
         d.apply(BatteryReading::fresh(Some(100), Some(true)), read);
         assert_eq!(summary(&d, &now), "On the USB cable, fully charged");
         d.link = Link::Receiver;
@@ -1639,6 +1704,8 @@ mod tests {
         d.apply(BatteryReading::missing(Outcome::Offline), read + 60);
         d.status = Status::PluggedIn;
         assert_eq!(summary(&d, &now), "On the USB cable, had 64% at 12:20");
+        d.link = Link::Usb;
+        assert_eq!(level(&d).unwrap(), "USB 64%");
         d.power.charging_since = Some(read + 60);
         let later = at("2026-12-23T13:21[UTC]");
         assert_eq!(summary(&d, &later), "On the USB cable, had 64% at 12:20");

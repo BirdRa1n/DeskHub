@@ -11,7 +11,7 @@ use hub_core::{DeviceState, Snapshot, UpdateStep, say};
 use crate::motion::{Arrival, between, spring};
 use crate::theme::Theme;
 use crate::widgets::{
-    button, caption, card, drawing, group, level_color, percent, quiet_button, small,
+    button, caption, card, drawing, group, level_color, level_now, quiet_button, small,
 };
 use crate::{MAC, Main, Page, faint_devices, heading, muted, title_bar, wording};
 
@@ -96,8 +96,10 @@ impl Main {
             Step::Devices => found(snapshot, theme),
             Step::Look => group(
                 [
+                    self.language_row(snapshot.settings.language, theme, cx),
                     self.designs(snapshot.settings, theme, cx),
-                    self.palettes(snapshot.settings.palette, theme, cx),
+                    self.palettes(snapshot.settings, theme, cx),
+                    self.mode_row(snapshot.settings, theme, cx),
                 ]
                 .map(IntoElement::into_any_element),
                 theme,
@@ -249,12 +251,12 @@ fn tile(device: &DeviceState, theme: Theme) -> impl IntoElement {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(device.name.clone()),
         )
-        .child(match device.level {
+        .child(match level_now(device) {
             Some(level) => div()
                 .text_size(px(13.))
                 .line_height(px(18.))
                 .text_color(level_color(device, theme.text_muted, theme))
-                .child(percent(level.percent)),
+                .child(level),
             None => small(wording::kind(device.kind), theme),
         })
 }

@@ -73,6 +73,10 @@ impl Desk {
             DeviceKind::Lighting => (204, 204),
             DeviceKind::Memory => (160, 100),
             DeviceKind::Graphics => (230, 110),
+            DeviceKind::Cooler => (152, 152),
+            DeviceKind::Strip => (244, 64),
+            DeviceKind::Microphone => (104, 184),
+            DeviceKind::Display => (224, 164),
             _ => (80, 80),
         }
     }

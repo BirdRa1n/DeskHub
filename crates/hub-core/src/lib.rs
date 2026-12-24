@@ -2,6 +2,7 @@
 
 mod battery;
 pub mod branding;
+mod computer;
 mod desk;
 mod device;
 mod fan;
@@ -13,6 +14,7 @@ mod power;
 mod update;
 
 pub use battery::{BatteryReading, Outcome};
+pub use computer::{Unit, UnitKind};
 pub use desk::{Desk, Path, Place, Profile};
 pub use device::{
     AlertRule, DeviceKind, DeviceState, Level, Link, SAMPLE_INTERVAL, Sample, Snapshot, Status,
@@ -26,5 +28,5 @@ pub use lighting::{
     Direction, Effect, LightStatus, Lighting, Lights, Rgb, Supported, Zone, frame, nearest,
 };
 pub use part::{Borrowed, BorrowedState, HelperState, Part};
-pub use power::{Charge, Design, Palette, Power, Settings, duration};
+pub use power::{Charge, Design, Ground, Mode, Palette, Power, Settings, duration};
 pub use update::{NewVersion, Update, UpdateStep};

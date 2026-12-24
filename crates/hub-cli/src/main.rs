@@ -314,6 +314,8 @@ fn agent(request: &Request) -> Result<()> {
                 println!("{} {}%{}", s.at, s.percent, if s.charging { " charging" } else { "" });
             }
         }
+        // Only the window asks for it.
+        Response::Computer(_) => {}
         // Has its own command.
         Response::Fans { .. } => {}
         Response::Ok => println!("ok"),

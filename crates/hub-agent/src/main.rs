@@ -13,6 +13,9 @@ mod autostart;
 mod borrowed;
 #[cfg(any(windows, test))]
 mod clicks;
+#[cfg(windows)]
+#[path = "computer_windows.rs"]
+mod computer;
 mod fans;
 mod inside;
 mod learn;
@@ -153,6 +156,7 @@ fn serve(
             let (helper, report, rules) = monitor.fans();
             Response::Fans { helper, report, rules }
         }
+        Request::Computer => Response::Computer(monitor.computer()),
         Request::SetFan { id, mode } => done(monitor.set_fan(id, mode)),
         Request::SetSettings(settings) => {
             monitor.set_settings(settings);

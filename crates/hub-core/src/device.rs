@@ -37,6 +37,8 @@ pub enum DeviceKind {
     Display,
     Memory,
     Graphics,
+    Cooler,
+    Strip,
     Other,
 }
 
