@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::MutexGuard;
 use std::time::Instant;
 
 use hub_core::{CurvePoint, FanFault, FanMode, FanReport, FanRule, FanState};
@@ -15,6 +16,13 @@ const TEST_BOARDS: [(&str, &str, u16); 1] = [("ASRock", "Test", 0xD42B)];
 const BOARD: Board = ("ASRock", "Test");
 /// What the BIOS chose for fan 2.
 const BIOS: [u8; 2] = [0x43, 0x66];
+
+/// `CONFIGURATION` is one for the process, and a chip that is locked again does not wait for it.
+/// Tests with a chip run one by one, or they would find it taken by each other.
+fn alone() -> MutexGuard<'static, ()> {
+    static TESTS: Mutex<()> = Mutex::new(());
+    TESTS.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 #[derive(Default)]
 struct Chipset {
@@ -183,6 +191,8 @@ struct Lab {
     heat: Rc<Cell<Option<f32>>>,
     fans: Controller,
     now: Instant,
+    /// Last, because the controller still uses the chip when it ends.
+    _alone: MutexGuard<'static, ()>,
 }
 
 const FAN: &str = "nct6798d:2";
@@ -205,11 +215,12 @@ fn controller(chip: &Sim, notes: &Rc<Notes>, heat: &Rc<Cell<Option<f32>>>) -> Co
 
 impl Lab {
     fn new() -> Self {
+        let _alone = alone();
         let chip = Sim(Rc::new(RefCell::new(Chipset::new(0xD42B))));
         let notes = Rc::new(Notes::default());
         let heat = Rc::new(Cell::new(Some(50.)));
         let fans = controller(&chip, &notes, &heat);
-        Self { chip, notes, heat, fans, now: Instant::now() }
+        Self { chip, notes, heat, fans, now: Instant::now(), _alone }
     }
 
     /// One tick later, with the agent still there.
@@ -261,6 +272,7 @@ fn reads_without_changing_a_fan() {
 
 #[test]
 fn never_changes_unknown_chips() {
+    let _alone = alone();
     for id in [0x8688, 0xD592, 0xD806, 0, 0xFFFF] {
         let chip = Sim(Rc::new(RefCell::new(Chipset::new(id))));
         let mut said = Vec::new();
@@ -276,6 +288,7 @@ fn never_changes_unknown_chips() {
 
 #[test]
 fn only_reads_on_unknown_boards() {
+    let _alone = alone();
     for (board, id) in [(("ASRock", "Other"), 0xD42B), (BOARD, 0xD451)] {
         let chip = Sim(Rc::new(RefCell::new(Chipset::new(id))));
         let notes = Rc::new(Notes::default());
@@ -369,6 +382,7 @@ fn gives_back_without_a_temperature() {
     lab.now += Duration::from_secs(60);
     assert_eq!(lab.step(&rules), FanState::Controlled);
 
+    drop(lab);
     let mut lab = Lab::new();
     lab.heat.set(None);
     assert_eq!(lab.step(&rules), FanState::Fault(FanFault::SensorLost));
@@ -411,7 +425,7 @@ fn gives_back_before_sleep() {
 fn gives_back_when_it_ends_or_panics() {
     let mut lab = Lab::new();
     lab.step(&rule(FanMode::Fixed(40)));
-    let Lab { chip, notes, heat, fans, now } = lab;
+    let Lab { chip, notes, heat, fans, now, _alone } = lab;
     drop(fans);
     assert_eq!(chip.0.borrow().registers[&MODES[1]], BIOS[0]);
     let mut fans = controller(&chip, &notes, &heat);
@@ -428,7 +442,7 @@ fn gives_back_when_it_ends_or_panics() {
 fn a_new_run_gives_back_what_a_killed_one_left() {
     let mut lab = Lab::new();
     lab.step(&rule(FanMode::Fixed(40)));
-    let Lab { chip, notes, heat, fans, now } = lab;
+    let Lab { chip, notes, heat, fans, now, _alone } = lab;
     std::mem::forget(fans);
     assert_eq!(chip.0.borrow().registers[&MODES[1]], 0x03);
     // At first the chip does not listen.
