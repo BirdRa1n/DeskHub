@@ -15,7 +15,7 @@ cargo build --release
 - `hub-agent`: the resident process. On Windows it shows the tray icon and opens the window; `--background` starts without the window.
 - `hub-ui`: the window. On Windows the agent opens it.
 - `hub-usb-lights`: lights of about 1000 more USB devices, with the controllers of OpenRGB. Untested, so each device is turned on by hand. It runs only while one is on.
-- `hub-helper`: optional service for the fans and for the lights of memory modules and graphics cards, turned on in the settings. Memory, motherboard fans and the processor temperature also need [PawnIO](https://pawnio.eu).
+- `hub-helper`: optional service for the fans and for the lights of memory modules and graphics cards, turned on in the settings. Memory, the lights of some motherboards, motherboard fans and the processor temperature also need [PawnIO](https://pawnio.eu).
 - `hub-cli`: diagnostics. Run it without arguments to see the commands.
 
 ### Windows installer

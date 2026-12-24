@@ -5,7 +5,7 @@
 - **Origin:** `Controllers` with an I2C, SMBus or graphics driver interface, and what they need, at the commit in [README.md](README.md). GPL-2.0-or-later.
 - `shim` stands in for the parts of OpenRGB that they expect: settings, log, detection and the base class of a controller. `shim/bridge.cpp` detects, describes and applies.
 - **Memory:** ENE (used by many brands), Corsair, Crucial, Gigabyte, HyperX, Kingston Fury, Patriot and T-Force. Through [PawnIO](https://pawnio.eu), which the user installs, and its signed modules.
-- **Motherboards:** older boards with their lights on that same bus, from ASRock, ASUS, Gigabyte and MSI.
+- **Motherboards:** older boards with their lights on that same bus, from ASRock, ASUS, Gigabyte and MSI. They need PawnIO too.
 - **Graphics cards:** 936 models, known by the exact maker and model numbers, plus the lighting interface of the NVIDIA driver. Through the driver of the card, without PawnIO.
 - **Left out here:** USB devices, which are in [openrgb-usb.md](openrgb-usb.md), and lights on the network or a serial port.
 
@@ -25,3 +25,10 @@ Each device has its own names for its modes. `src/modes.rs` maps them to our eff
 To update: copy the files again from a newer commit, and change the commit here and in `NOTICE`. Do not edit the files in `vendor`.
 
 **Tested on hardware:** four ENE memory modules (DDR4) on an ASRock B550M were found, and all four showed the chosen color. The other effects were not tried. A search takes a few seconds with `timeBeginPeriod(1)`, and about a minute without it. Graphics cards: not tested.
+
+## Seen, but without lights here
+
+Read on a computer of a user, without sending anything to the parts:
+
+- **Gigabyte GeForce RTX 4060, `10DE:2882 1458:410A`:** not in the list, whose only RTX 4060 of this maker is the Gaming OC (`4109`). A [request to OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/work_items/4665) names the same numbers as the AERO OC. The address of its lights is not known, so it is not touched.
+- **ASUS PRIME X470-PRO:** no USB device of ASUS, so its lights are expected on the bus that needs PawnIO, which was not installed. Not tried. `LightingService` of ASUS Armoury Crate was running, and `programs.rs` does not know it as a program that controls the same lights.
