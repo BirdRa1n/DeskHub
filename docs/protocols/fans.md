@@ -48,4 +48,6 @@ The tests use a simulated chip with banks, locks and faults, and cover every row
 
 **Tested on hardware:** on an ASRock B550M Legendary (NCT6796D-R, `D42A`) with a Ryzen 5 5600X and an RTX 5070. Three of the seven connectors have a fan, at about 2600, 1730 and 1800 rpm, steady over 20 seconds. The processor showed 66 to 67 °C and the board 39 °C, not compared with another program yet. The card agrees with `nvidia-smi`, which asks the same driver.
 
-On that board, connector 5 was set from 100% to 70% for 12 seconds with `examples/try_fan.rs`: it slowed from about 1800 to 1430 rpm, and was back at 100% and 1800 rpm within 4 seconds of being given back. The other connectors use the same steps but were not tried. Curves, the installed service, sleep, a crash and the fans of graphics cards were not tried on hardware either.
+On that board, connector 5 was set from 100% to 70% for 12 seconds with `examples/try_fan.rs`: it slowed from about 1800 to 1430 rpm, and was back at 100% and 1800 rpm within 4 seconds of being given back. The other connectors use the same steps but were not tried.
+
+The same fan was then controlled through the installed service. It followed a curve by the processor (74% at 54 °C, 68% at 46 °C). When the agent was killed, the fan went back to the BIOS within 30 seconds; a new agent took it again, and when that one quit normally the fan went back at once. Sleep, a crash of the service, the temperature limit and the fans of graphics cards were not tried on hardware.
