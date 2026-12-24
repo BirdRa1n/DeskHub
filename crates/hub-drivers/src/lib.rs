@@ -26,7 +26,7 @@ pub mod xenta;
 use anyhow::Result;
 use hub_core::{BatteryReading, DeviceKind, HidInfo, Link};
 use hub_transport::HidTransport;
-pub use light::{Light, LightDriver, light_driver_for};
+pub use light::{Light, LightDriver, has_own_lights, light_driver_for};
 
 /// One battery found behind a HID collection. A receiver can serve several devices.
 #[derive(Debug, Clone, PartialEq, Eq)]

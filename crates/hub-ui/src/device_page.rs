@@ -144,6 +144,12 @@ impl Main {
     }
 
     pub fn device_page(&self, device: &DeviceState, theme: Theme, cx: &mut Context<Self>) -> Div {
+        let borrowed = device.borrowed.as_ref();
+        self.device_pages(device, theme, cx)
+            .children(borrowed.map(|b| self.borrowed_row(b, theme, cx).mt(px(20.))))
+    }
+
+    fn device_pages(&self, device: &DeviceState, theme: Theme, cx: &mut Context<Self>) -> Div {
         let origin = format!("{}, {}", wording::kind(device.kind), wording::link(device.link));
         let page = div()
             .flex()

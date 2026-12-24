@@ -56,6 +56,8 @@ Source: "{#Source}\{#Agent}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\hub-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; Only installs its service when the user turns it on in the settings.
 Source: "{#Source}\hub-helper.exe"; DestDir: "{app}"; Flags: ignoreversion
+; Starts only for devices whose lights the user turned on with the controllers of OpenRGB.
+Source: "{#Source}\hub-usb-lights.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\hub-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\crates\hub-openrgb\licenses\LGPL-2.1.txt"; DestDir: "{app}"; Flags: ignoreversion

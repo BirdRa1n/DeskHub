@@ -29,6 +29,7 @@ Lights, ported from OpenRGB (Rongyuan also from sharkfin, VIA written from its p
 | [ASRock Polychrome USB](asrock.md) | motherboard lighting | yes, on one board |
 | [Rongyuan](rongyuan.md#lights) | 1249 keyboards of many brands, on their cable and through their receiver | yes, with the Attack Shark K86 |
 | [VIA](via.md) | QMK keyboards on their cable: one color and off | no |
+| [Other USB lights](openrgb-usb.md) | 1084 products, only after the user turns them on, on Windows | only the way to them, with an ASRock board |
 | [Inside the computer](openrgb.md) | memory modules and 936 graphics cards, on Windows | memory: yes, with four ENE modules; graphics cards: no |
 | [PlayStation](playstation.md#light-bar) | light bar of the DualShock 4 | no |
 

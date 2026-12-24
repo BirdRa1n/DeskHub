@@ -2,10 +2,10 @@
 //!
 //! `devices.json` holds the first two, the lights of each device and what was learned about its
 //! battery. `settings.json` holds the choices for the whole program. `desk.json` holds what
-//! concerns all of them. `history.txt` has one line per sample:
+//! concerns all of them. `borrowed.json` lists the products turned on in `borrowed`. `history.txt` has one line per sample:
 //! `<unix seconds> <device id> <percent> <charging, 0 or 1>`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
@@ -54,6 +54,8 @@ pub struct Store {
     /// Places in receivers that belong to a device known by its cable.
     places: Places,
     settings: Settings,
+    /// Products whose lights the controllers of OpenRGB may control.
+    borrowed: BTreeSet<String>,
     last: HashMap<String, Sample>,
     pruned_at: u64,
 }
@@ -82,6 +84,7 @@ impl Store {
                 (load(&dir.join("devices.json")), load(&dir.join("desk.json")));
             store.places = load(&dir.join("places.json"));
             store.settings = load(&dir.join("settings.json"));
+            store.borrowed = load(&dir.join("borrowed.json"));
         }
         for saved in store.devices.values_mut() {
             let old = |d: &DeviceState| d.level.is_none_or(|l| l.read_at + KEEP < now);
@@ -230,6 +233,18 @@ impl Store {
     pub fn set_settings(&mut self, settings: Settings) {
         self.settings = settings;
         self.write("settings.json", &self.settings);
+    }
+
+    pub fn borrowed(&self) -> &BTreeSet<String> {
+        &self.borrowed
+    }
+
+    pub fn set_borrowed(&mut self, products: Vec<String>, on: bool) {
+        self.borrowed.retain(|known| !products.contains(known));
+        if on {
+            self.borrowed.extend(products);
+        }
+        self.write("borrowed.json", &self.borrowed);
     }
 
     pub fn desk(&self) -> &Desk {
@@ -544,6 +559,7 @@ mod tests {
             coarse: false,
             alert: AlertRule::default(),
             lights: None,
+            borrowed: None,
             power: Default::default(),
         }
     }

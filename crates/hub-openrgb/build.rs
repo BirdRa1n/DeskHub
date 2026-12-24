@@ -19,9 +19,11 @@ fn main() {
         .std("c++17")
         // First, because it replaces some headers of OpenRGB.
         .include("shim")
+        .include("shim/base")
         .includes(folders)
         .include("vendor/dependencies/json")
         .files(sources)
+        .file("shim/base/base.cpp")
         .file("shim/bridge.cpp")
         .flag_if_supported("/utf-8")
         .flag_if_supported("/EHsc")

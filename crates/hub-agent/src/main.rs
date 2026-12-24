@@ -10,6 +10,7 @@ mod shell;
 
 #[cfg(windows)]
 mod autostart;
+mod borrowed;
 mod inside;
 mod learn;
 mod lights;
@@ -124,6 +125,10 @@ fn serve(mut stream: Stream, shell: &shell::Handle, monitor: &Monitor) -> Result
         }
         Request::SetSettings(settings) => {
             monitor.set_settings(settings);
+            Response::Ok
+        }
+        Request::SetBorrowed { products, on } => {
+            monitor.set_borrowed(products, on);
             Response::Ok
         }
         Request::Startup => Response::Startup(shell::startup()),

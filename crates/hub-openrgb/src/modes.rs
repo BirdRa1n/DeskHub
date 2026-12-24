@@ -54,6 +54,13 @@ pub struct Command {
     pub color: u32,
 }
 
+/// The mode in which this program sends every frame, if there is one that saves nothing.
+#[allow(dead_code)] // only for USB devices
+pub fn direct(modes: &[Mode]) -> Option<usize> {
+    let usable = |m: &Mode| m.flags & LED_COLORS != 0 && m.flags & SAVES_ITSELF == 0;
+    modes.iter().position(|m| m.name == "Direct" && usable(m))
+}
+
 /// The names for each effect across the controllers, the best first.
 fn names(effect: Effect) -> &'static [&'static str] {
     match effect {

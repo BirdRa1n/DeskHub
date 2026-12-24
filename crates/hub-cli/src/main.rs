@@ -18,6 +18,8 @@ const USAGE: &str = "usage: hub-cli <command>
   lights     lights of each device, their effects and state
   light <id> <effect> [RRGGBB] [brightness %] [speed %] [right|left|down|up]
              change the lights; the effect none leaves them alone
+  borrow <vendor:product> on|off
+             let the controllers of OpenRGB light a device that has none here, untested
   desk       places of the devices, the effect for all of them and the profiles
   desk light <effect> [...]   one effect for all devices, with the same settings;
              none gives each device its own lights back
@@ -44,6 +46,9 @@ fn main() -> Result<()> {
         ["lights"] => lights(),
         ["light", id, ref settings @ ..] if !settings.is_empty() => {
             agent(&Request::SetLighting { id: id.into(), lighting: lighting(settings)? })
+        }
+        ["borrow", product, on @ ("on" | "off")] => {
+            agent(&Request::SetBorrowed { products: vec![product.into()], on: on == "on" })
         }
         ["desk"] => desk(),
         ["desk", "light", ref settings @ ..] if !settings.is_empty() => {
@@ -125,6 +130,14 @@ fn desk() -> Result<()> {
 
 fn lights() -> Result<()> {
     for device in snapshot()?.devices {
+        if let Some(borrowed) = &device.borrowed {
+            println!(
+                "{}  {}  OpenRGB: {:?}",
+                borrowed.products.join(" "),
+                device.name,
+                borrowed.state
+            );
+        }
         let Some(lights) = device.lights else { continue };
         println!("{}  {}  {:?}", device.id, device.name, lights.status);
         let effects: Vec<_> = lights.effects.iter().map(|s| lower(s.effect)).collect();

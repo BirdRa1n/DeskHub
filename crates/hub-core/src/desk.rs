@@ -165,6 +165,7 @@ mod tests {
             level: None,
             coarse: false,
             alert: AlertRule::default(),
+            borrowed: None,
             power: Default::default(),
             lights: Some(Lights {
                 effects: Supported::software(),

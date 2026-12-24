@@ -2,8 +2,8 @@
 
 use gpui::SharedString;
 use hub_core::{
-    DeviceKind, DeviceState, Direction, Effect, HelperState, LightStatus, Lighting, Lights, Link,
-    Profile, Snapshot, Status, duration,
+    BorrowedState, DeviceKind, DeviceState, Direction, Effect, HelperState, LightStatus, Lighting,
+    Lights, Link, Profile, Snapshot, Status, duration,
 };
 use jiff::{Timestamp, Zoned};
 
@@ -277,6 +277,21 @@ pub fn helper(snapshot: &Snapshot) -> Option<String> {
     })
 }
 
+pub fn borrowed(state: &BorrowedState) -> String {
+    match state {
+        BorrowedState::Off => "OpenRGB knows this device. Its controllers were not tested with \
+                               this app, so leave this off if you want no risk."
+            .into(),
+        BorrowedState::Looking => "Opening the device. This can take some seconds.".into(),
+        BorrowedState::On => "Not tested with this app. Turn it off if anything is odd.".into(),
+        BorrowedState::Silent => "The device does not answer yet. Is it awake?".into(),
+        BorrowedState::InUse(program) => {
+            format!("{program} is open and controls these lights. Close it to use them here.")
+        }
+        BorrowedState::Failed(_) => "The controllers of OpenRGB stopped.".into(),
+    }
+}
+
 /// "at 12:20" today, "Dec 22, 23:05" before.
 pub fn seen(device: &DeviceState, now: &Zoned) -> Option<String> {
     moment(device.level?.read_at, now)
@@ -317,6 +332,7 @@ mod tests {
             coarse: false,
             alert: Default::default(),
             lights: None,
+            borrowed: None,
             power: Default::default(),
         }
     }

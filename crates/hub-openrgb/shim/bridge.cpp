@@ -1,8 +1,7 @@
 // Runs the controllers of OpenRGB without the rest of it, and offers them to Rust.
 //
-// Parts follow DetectionManager.cpp and RGBController.cpp of OpenRGB (GPL-2.0-or-later).
+// Parts follow DetectionManager.cpp of OpenRGB (GPL-2.0-or-later).
 
-#include <cstdarg>
 #include <cstdio>
 #include <set>
 #include <windows.h>
@@ -14,40 +13,6 @@
 #include "ResourceManager.h"
 #include "guard.h"
 #include "pci_ids.h"
-
-/*---------------------------------------------------------*\
-| Log                                                       |
-\*---------------------------------------------------------*/
-LogManager* LogManager::get()
-{
-    static LogManager instance;
-    return(&instance);
-}
-
-unsigned int LogManager::GetLogLevel()
-{
-    static const unsigned int level = GetEnvironmentVariableA("HUB_LOG", nullptr, 0) ? LL_DEBUG : LL_WARNING;
-    return(level);
-}
-
-void LogManager::LogEntry(const char*, int, unsigned int level, const char* format, ...)
-{
-    if(level > GetLogLevel())
-    {
-        return;
-    }
-    va_list values;
-    va_start(values, format);
-    vfprintf(stderr, format, values);
-    va_end(values);
-    fputc('\n', stderr);
-}
-
-ResourceManager* ResourceManager::get()
-{
-    static ResourceManager instance;
-    return(&instance);
-}
 
 /*---------------------------------------------------------*\
 | PawnIO, loaded only if it is installed                    |
@@ -80,35 +45,6 @@ extern "C" HRESULT STDAPICALLTYPE pawnio_close(HANDLE handle) { PAWNIO_CALL(pawn
 extern "C" HRESULT STDAPICALLTYPE pawnio_execute(HANDLE handle, PCSTR name, const ULONG64* in, SIZE_T in_size, PULONG64 out, SIZE_T out_size, PSIZE_T return_size)
 {
     PAWNIO_CALL(pawnio_execute, handle, name, in, in_size, out, out_size, return_size);
-}
-
-/*---------------------------------------------------------*\
-| RGBController                                             |
-\*---------------------------------------------------------*/
-unsigned int RGBController::LEDsInZone(unsigned int index)
-{
-    unsigned int count = zones[index].leds_count;
-    bool single = zones[index].flags & ZONE_FLAG_MANUALLY_CONFIGURABLE_SIZE_EFFECTS_ONLY;
-    return(single && count > 1 ? 1 : count);
-}
-
-void RGBController::SetupColors()
-{
-    unsigned int total = 0;
-    for(unsigned int i = 0; i < zones.size(); i++)
-    {
-        total += LEDsInZone(i);
-    }
-    colors.resize(total);
-    total = 0;
-    for(unsigned int i = 0; i < zones.size(); i++)
-    {
-        unsigned int count  = LEDsInZone(i);
-        zones[i].start_idx  = total;
-        zones[i].colors     = count > 0 ? &colors[total] : nullptr;
-        zones[i].leds       = count > 0 && !leds.empty() ? &leds[total] : nullptr;
-        total              += count;
-    }
 }
 
 /*---------------------------------------------------------*\

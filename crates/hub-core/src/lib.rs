@@ -18,5 +18,5 @@ pub use hid::{Bus, HidInfo, ReportSizes};
 pub use lighting::{
     Direction, Effect, LightStatus, Lighting, Lights, Rgb, Supported, Zone, frame, nearest,
 };
-pub use part::{HelperState, Part};
+pub use part::{Borrowed, BorrowedState, HelperState, Part};
 pub use power::{Charge, Power, Settings, duration};

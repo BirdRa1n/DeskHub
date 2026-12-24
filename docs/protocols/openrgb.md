@@ -7,7 +7,7 @@
 - **Memory:** ENE (used by many brands), Corsair, Crucial, Gigabyte, HyperX, Kingston Fury, Patriot and T-Force. Through [PawnIO](https://pawnio.eu), which the user installs, and its signed modules.
 - **Motherboards:** older boards with their lights on that same bus, from ASRock, ASUS, Gigabyte and MSI.
 - **Graphics cards:** 936 models, known by the exact maker and model numbers, plus the lighting interface of the NVIDIA driver. Through the driver of the card, without PawnIO.
-- **Left out:** the rest of OpenRGB, which are about 1200 USB devices, network lights and serial ports.
+- **Left out here:** USB devices, which are in [openrgb-usb.md](openrgb-usb.md), and lights on the network or a serial port.
 
 ## Safety
 

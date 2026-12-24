@@ -2667,6 +2667,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hub-usb-lights"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cc",
+ "hidapi",
+ "hub-core",
+ "hub-ipc",
+ "serde",
+ "serde_json",
+ "winresource",
+]
+
+[[package]]
 name = "hub-wdbm"
 version = "0.1.0"
 dependencies = [

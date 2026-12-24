@@ -1,7 +1,9 @@
 //! Choices for the whole program, and the devices it cannot do anything with.
 
 use gpui::{Context, Div, FontWeight, div, prelude::*, px};
-use hub_core::{DeviceState, HelperState, Settings, Snapshot, branding::APP_NAME};
+use hub_core::{
+    Borrowed, BorrowedState, DeviceState, HelperState, Settings, Snapshot, branding::APP_NAME,
+};
 use hub_ipc::{Request, Response};
 
 use crate::theme::Theme;
@@ -37,6 +39,28 @@ impl Main {
             });
         })
         .detach();
+    }
+
+    /// Lets the controllers of OpenRGB light this device, or stops them.
+    pub fn borrowed_row(&self, borrowed: &Borrowed, theme: Theme, cx: &mut Context<Self>) -> Div {
+        const LABEL: &str = "Lights with OpenRGB's controllers";
+        let on = borrowed.state != BorrowedState::Off;
+        let products = borrowed.products.clone();
+        let toggle =
+            switch("borrowed", LABEL, on, theme).on_click(cx.listener(move |this, _, _, cx| {
+                if !this.settings.saving {
+                    this.save(Request::SetBorrowed { products: products.clone(), on: !on }, cx);
+                }
+            }));
+        let row = settings_row(LABEL, Some(wording::borrowed(&borrowed.state).into()), theme);
+        let retry = matches!(borrowed.state, BorrowedState::InUse(_) | BorrowedState::Failed(_));
+        row.when(retry, |row| {
+            row.child(
+                quiet_button("borrowed-retry", "Try again", theme)
+                    .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx))),
+            )
+        })
+        .child(toggle)
     }
 
     fn save(&mut self, request: Request, cx: &mut Context<Self>) {

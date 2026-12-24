@@ -237,6 +237,7 @@ mod tests {
                 coarse: false,
                 alert: Default::default(),
                 lights: None,
+                borrowed: None,
                 power: Default::default(),
             };
             Self(Learned::default(), device)

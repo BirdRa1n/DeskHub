@@ -4,6 +4,7 @@
 use std::io::{self, Read, Write};
 
 pub mod helper;
+pub mod usb;
 
 use anyhow::{Context, Result, bail};
 use hub_core::{AlertRule, Lighting, Place, Sample, Settings, Snapshot, branding::APP_ID};
@@ -11,7 +12,7 @@ pub use interprocess::local_socket::{Listener, Stream};
 use interprocess::local_socket::{ListenerOptions, Name, prelude::*};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 const MAX_FRAME: u32 = 1 << 20;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +58,11 @@ pub enum Request {
         name: String,
     },
     SetSettings(Settings),
+    /// Whether the controllers of OpenRGB may control this device.
+    SetBorrowed {
+        products: Vec<String>,
+        on: bool,
+    },
     /// Whether the agent starts with the session of the user.
     Startup,
     SetStartup {

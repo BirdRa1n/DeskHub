@@ -27,7 +27,8 @@ OpenRGB
   Commit:  a4d6ce27d8c031390cefa133e18d0257e3b898f2
   Ported:  crates/hub-drivers/src/asrock.rs, crates/hub-drivers/src/rongyuan_lights.rs,
            crates/hub-drivers/src/dualshock4.rs
-  Copied:  crates/hub-openrgb/vendor (unchanged, with its license)
+  Copied:  crates/hub-openrgb/vendor, crates/hub-usb-lights/vendor (unchanged, with its license)
+  Data:    crates/hub-agent/data/openrgb-usb.tsv
 
 The copied files of OpenRGB include, under crates/hub-openrgb/vendor/dependencies:
   PawnIO/PawnIOLib.h     Copyright (C) 2023 namazso, LGPL-2.1-or-later
@@ -37,3 +38,9 @@ The copied files of OpenRGB include, under crates/hub-openrgb/vendor/dependencie
   CRCpp                  Copyright (c) Daniel Bahr, BSD-3-Clause
   display-library        Copyright (c) Advanced Micro Devices, MIT
   NVFC                   from OpenRGB
+
+And under crates/hub-usb-lights/vendor/dependencies:
+  hidapi/hidapi.h        Copyright Alan Ott and libusb/hidapi, used under GPL-3.0
+  libusb/libusb.h        Copyright (C) the libusb contributors, LGPL-2.1-or-later. Only the
+                         header: the program does not contain libusb
+  stb/stb_image_write.h  Copyright (c) Sean Barrett, MIT or public domain

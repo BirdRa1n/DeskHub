@@ -50,6 +50,7 @@ hub-ui (GPUI, only while open) ────┐
 hub-cli ───────────────────────────┤ versioned local IPC
                                    ▼
 hub-agent (always on, no admin): tray, HID/BT, battery, RGB engine, profiles
+                                   ├─ hub-usb-lights (only when used): controllers of OpenRGB for USB
                                    │ two requests: list and apply
                                    ▼
 hub-helper (optional privileged service): memory and graphics card lights; later fans
@@ -75,6 +76,7 @@ crates/
   hub-ipc/        messages and protocol version
   hub-wdbm/       borrowed C++ battery drivers, Windows only
   hub-openrgb/    borrowed C++ controllers of memory and graphics cards, Windows only
+  hub-usb-lights/ borrowed C++ controllers of USB devices, a process of its own, Windows only
   hub-agent/      resident process and tray
   hub-ui/         GPUI
   hub-cli/        diagnostics
@@ -189,6 +191,13 @@ Memory modules and graphics cards are behind buses that Windows only opens to ad
 - The agent talks to it on its own thread (`inside.rs`), so the seconds that a search takes do not stop the other lights.
 - Equal modules are one device, "RGB memory". Lights that the hardware forgets without power are sent again at each start and after sleep.
 - Nothing is searched for while OpenRGB or SignalRGB runs. The agent looks again every minute.
+
+### Lights with the controllers of OpenRGB
+
+- The agent has only the list of what they know, without any of their code. It offers them on the page of a device that has no driver of ours.
+- `borrowed.rs` starts `hub-usb-lights` for the devices that the user turned on, and talks to it through its input and output. It starts again when one of them is connected again. It ends with the agent.
+- What it finds is a `Part`, as inside the computer. One that `streams` gets the frames of the engine, on a third thread.
+- See [openrgb-usb.md](protocols/openrgb-usb.md) for the devices and the precautions.
 
 ### Hardware safety
 

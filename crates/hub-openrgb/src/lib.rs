@@ -175,6 +175,7 @@ fn group(controllers: &[Controller]) -> Vec<(Part, Vec<usize>)> {
             effects: effects(first),
             zones,
             remembers: modes::remembers(&first.modes),
+            streams: false,
         };
         (part, members)
     };

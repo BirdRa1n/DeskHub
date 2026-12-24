@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{BatteryReading, Desk, HelperState, Lights, Outcome, Power, Settings};
+use crate::{BatteryReading, Borrowed, Desk, HelperState, Lights, Outcome, Power, Settings};
 
 /// When a device that is running out should say so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +91,9 @@ pub struct DeviceState {
     /// `None` when its lights cannot be controlled.
     #[serde(default)]
     pub lights: Option<Lights>,
+    /// `None` when the controllers of OpenRGB are not needed or do not know it.
+    #[serde(default)]
+    pub borrowed: Option<Borrowed>,
     #[serde(default)]
     pub power: Power,
 }
@@ -187,6 +190,7 @@ mod tests {
             coarse: false,
             alert: AlertRule::default(),
             lights: None,
+            borrowed: None,
             power: Power::default(),
         }
     }

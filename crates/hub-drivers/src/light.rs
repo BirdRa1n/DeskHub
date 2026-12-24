@@ -1,5 +1,6 @@
 //! Devices whose lights can be controlled.
 
+use crate::rongyuan;
 use anyhow::{Result, bail};
 use hub_core::{HidInfo, Lighting, Rgb, Supported, Zone};
 use hub_transport::HidTransport;
@@ -37,6 +38,12 @@ static DRIVERS: &[&dyn LightDriver] = &[
     &crate::dualshock4::LightBar,
     &crate::via::Via,
 ];
+
+/// Whether the drivers here are the ones for this product. Some only know its lights after they
+/// asked for the model, and some models have none.
+pub fn has_own_lights(info: &HidInfo) -> bool {
+    light_driver_for(info).is_some() || rongyuan::is_receiver(info) || rongyuan::is_keyboard(info)
+}
 
 pub fn light_driver_for(info: &HidInfo) -> Option<&'static dyn LightDriver> {
     DRIVERS.iter().copied().find(|d| d.matches(info))

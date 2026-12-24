@@ -9,12 +9,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use hub_core::{
-    AlertRule, Bus, DeviceKind, DeviceState, HelperState, HidInfo, Lighting, Lights, Link, Part,
-    Path, Place, Sample, Settings, Snapshot, Status,
+    AlertRule, Borrowed, BorrowedState, Bus, DeviceKind, DeviceState, HelperState, HidInfo,
+    Lighting, Lights, Link, Part, Path, Place, Rgb, Sample, Settings, Snapshot, Status,
 };
-use hub_drivers::{Driver, Found, catalog, driver_for, fallback, light_driver_for};
+use hub_drivers::{Driver, Found, catalog, driver_for, fallback, has_own_lights, light_driver_for};
 use hub_transport::{HidApiTransport, HidDevice, HidTransport};
 
+use crate::borrowed::{self, Ask, Outcome, Present, Product};
 use crate::lights::{Choice, Command, Engine, Host, Target};
 use crate::{inside, programs, shell, store::Store};
 
@@ -37,13 +38,17 @@ enum Event {
     Refresh,
     /// What the helper found inside the computer.
     Parts(HelperState, Vec<Part>),
+    /// What became of the products for the controllers of OpenRGB.
+    Borrowed,
 }
 
 struct State {
     revision: u64,
     snapshot: Snapshot,
-    /// By device id: those of the parts of the computer, then all others.
-    lights: [Vec<(String, Lights)>; 2],
+    /// By device id, one list for each thread.
+    lights: [Vec<(String, Lights)>; 3],
+    /// Of the products for the controllers of OpenRGB.
+    borrowed: Outcome,
     store: Store,
 }
 
@@ -52,9 +57,10 @@ type Shared = Arc<(Mutex<State>, Condvar)>;
 pub struct Monitor {
     shared: Shared,
     events: Mutex<Sender<Event>>,
-    /// For the parts of the computer, then for all other devices.
-    lights: [Mutex<Sender<Command>>; 2],
+    /// One for each thread, see `INSIDE`.
+    lights: [Mutex<Sender<Command>>; 3],
     parts: Mutex<Sender<()>>,
+    borrowed: Mutex<Sender<Ask>>,
 }
 
 impl Monitor {
@@ -63,7 +69,13 @@ impl Monitor {
         let mut poller = Poller::known(store.devices(), store.places().clone(), fallback());
         let snapshot =
             Snapshot { scanning: true, settings: store.settings(), ..Default::default() };
-        let state = State { revision: 1, snapshot, lights: Default::default(), store };
+        let state = State {
+            revision: 1,
+            snapshot,
+            lights: Default::default(),
+            borrowed: Default::default(),
+            store,
+        };
         let shared = Shared::new((Mutex::new(state), Condvar::new()));
         // The helper takes seconds to start. On its own thread no other light waits for it.
         let (inside_lights, commands) = mpsc::channel();
@@ -80,8 +92,35 @@ impl Monitor {
                 Err(error) => eprintln!("lights: {error:#}"),
             }
         })?;
-        let targets = [inside_lights.clone(), lights.clone()];
+        // One that takes long to answer keeps no other device waiting.
+        let (usb_lights, commands) = mpsc::channel();
+        let owner = shared.clone();
+        thread::Builder::new()
+            .name("usb lights".into())
+            .spawn(move || run_lights(&owner, &commands, &NoHid, BORROWED))?;
+        let usb_targets = usb_lights.clone();
+        let targets = [inside_lights.clone(), lights.clone(), usb_lights.clone()];
         let (events, inbox) = mpsc::channel();
+        let (ask, asks) = mpsc::channel();
+        let (found, own) = (events.clone(), ask.clone());
+        let _ = ask.send(Ask::Allow(shared.0.lock().unwrap().store.borrowed().clone()));
+        let owner = shared.clone();
+        thread::Builder::new().name("usb lights process".into()).spawn(move || {
+            borrowed::run(&asks, &own, &|outcome| {
+                if outcome.parts.is_empty() {
+                    // Without waiting for the batteries that are being read.
+                    let _ = usb_targets.send(Command::Targets(Vec::new()));
+                }
+                let (state, changed) = &*owner;
+                let state = &mut *state.lock().unwrap();
+                state.borrowed = outcome;
+                attach_borrowed(&state.borrowed, &mut state.snapshot.devices);
+                state.revision += 1;
+                changed.notify_all();
+                let _ = found.send(Event::Borrowed);
+            });
+        })?;
+        let borrowed = ask.clone();
         let (parts, look) = mpsc::channel();
         let found = events.clone();
         thread::Builder::new().name("inside".into()).spawn(move || {
@@ -117,13 +156,24 @@ impl Monitor {
             loop {
                 let publish = |poller: &Poller| {
                     output.0.lock().unwrap().store.set_places(&poller.places);
+                    let _ = ask.send(Ask::Present(poller.borrowable()));
                     let snapshot = poller.snapshot();
-                    let targets_now = poller.light_targets(&snapshot);
+                    let targets_now =
+                        poller.light_targets(&snapshot, &output.0.lock().unwrap().borrowed);
                     // First, because the lights look their devices up in it.
                     publish(&output, snapshot);
-                    let (inner, outer) = targets_now.into_iter().partition(|t| t.part.is_some());
-                    let _ = targets[INSIDE].send(Command::Targets(inner));
-                    let _ = targets[OUTSIDE].send(Command::Targets(outer));
+                    let mut lists: [Vec<Target>; 3] = Default::default();
+                    for target in targets_now {
+                        let thread = match &target.part {
+                            None => OUTSIDE,
+                            Some(part) if borrowed::is_borrowed(part) => BORROWED,
+                            Some(_) => INSIDE,
+                        };
+                        lists[thread].push(target);
+                    }
+                    for (thread, list) in targets.iter().zip(lists) {
+                        let _ = thread.send(Command::Targets(list));
+                    }
                 };
                 // Created here because it must stay on this thread; retried on every scan.
                 let scanned = match &mut transport {
@@ -139,22 +189,20 @@ impl Monitor {
                     publish(&poller);
                     let next = poller.next_due().map_or(rescan_at, |due| due.min(rescan_at));
                     match inbox.recv_timeout(next.saturating_duration_since(Instant::now())) {
-                        Ok(Event::Parts(state, parts)) => poller.set_parts(state, parts),
+                        Ok(event @ (Event::Parts(..) | Event::Borrowed)) => poller.take(event),
                         Ok(first) => {
                             let mut refresh = matches!(first, Event::Refresh);
                             while !refresh {
                                 match inbox.recv_timeout(DEBOUNCE) {
-                                    Ok(Event::Parts(state, parts)) => {
-                                        poller.set_parts(state, parts);
+                                    Ok(event) => {
+                                        refresh = matches!(event, Event::Refresh);
+                                        poller.take(event);
                                     }
-                                    Ok(event) => refresh = matches!(event, Event::Refresh),
                                     Err(_) => break,
                                 }
                             }
                             while let Ok(event) = inbox.try_recv() {
-                                if let Event::Parts(state, parts) = event {
-                                    poller.set_parts(state, parts);
-                                }
+                                poller.take(event);
                             }
                             poller.restart();
                             break;
@@ -169,14 +217,16 @@ impl Monitor {
         Ok(Self {
             shared,
             events: Mutex::new(events),
-            lights: [Mutex::new(inside_lights), Mutex::new(lights)],
+            lights: [inside_lights, lights, usb_lights].map(Mutex::new),
             parts: Mutex::new(parts),
+            borrowed: Mutex::new(borrowed),
         })
     }
 
     pub fn refresh(&self) {
         let _ = self.events.lock().unwrap().send(Event::Refresh);
         let _ = self.parts.lock().unwrap().send(());
+        let _ = self.borrowed.lock().unwrap().send(Ask::Retry);
         self.command(Command::Retry);
     }
 
@@ -244,6 +294,13 @@ impl Monitor {
         changed.notify_all();
     }
 
+    /// Whether the controllers of OpenRGB may control these products.
+    pub fn set_borrowed(&self, products: Vec<String>, on: bool) {
+        let store = &mut self.shared.0.lock().unwrap().store;
+        store.set_borrowed(products, on);
+        let _ = self.borrowed.lock().unwrap().send(Ask::Allow(store.borrowed().clone()));
+    }
+
     /// Nobody sees the lights of a locked computer.
     pub fn set_locked(&self, locked: bool) {
         self.command(Command::Locked(locked));
@@ -277,6 +334,7 @@ fn publish(shared: &Shared, mut snapshot: Snapshot) {
         let mut state = state.lock().unwrap();
         let alerts = state.store.record(&mut snapshot.devices, unix_now());
         attach(&state.lights, &mut snapshot.devices);
+        attach_borrowed(&state.borrowed, &mut snapshot.devices);
         snapshot.desk = state.store.desk().clone();
         snapshot.settings = state.store.settings();
         if state.snapshot != snapshot {
@@ -298,6 +356,12 @@ fn attach(lights: &[Vec<(String, Lights)>], devices: &mut [DeviceState]) {
     }
 }
 
+fn attach_borrowed(outcome: &Outcome, devices: &mut [DeviceState]) {
+    for borrowed in devices.iter_mut().filter_map(|d| d.borrowed.as_mut()) {
+        borrowed.state = outcome.state(&borrowed.products);
+    }
+}
+
 impl Host for Shared {
     fn choice(&self, id: &str) -> Choice {
         self.0.lock().unwrap().store.lighting(id)
@@ -313,15 +377,22 @@ impl Host for Shared {
         state.store.desk().path(id, &state.snapshot.devices)
     }
     fn light_part(&self, id: &str, lighting: &Lighting) -> Result<()> {
-        inside::apply(id, lighting)
+        match id.starts_with("usb:") {
+            true => borrowed::apply(id, lighting),
+            false => inside::apply(id, lighting),
+        }
+    }
+    fn show_part(&self, id: &str, colors: &[Rgb]) -> Result<()> {
+        borrowed::show(id, colors)
     }
 }
 
 /// Indices of `State::lights` and `Monitor::lights`.
 const INSIDE: usize = 0;
 const OUTSIDE: usize = 1;
+const BORROWED: usize = 2;
 
-/// For the parts of the computer, which are no HID devices.
+/// For what another process reaches.
 struct NoHid;
 
 impl HidTransport for NoHid {
@@ -511,9 +582,34 @@ impl Poller {
         Ok(())
     }
 
-    fn set_parts(&mut self, state: HelperState, parts: Vec<Part>) {
-        self.helper = state;
-        self.parts = parts;
+    fn take(&mut self, event: Event) {
+        match event {
+            Event::Parts(state, parts) => (self.helper, self.parts) = (state, parts),
+            Event::Borrowed | Event::DevicesChanged | Event::Refresh => {}
+        }
+    }
+
+    /// Connected products that only the controllers of OpenRGB can light.
+    fn borrowable(&self) -> Present {
+        let product = |i: &HidInfo| (i.vid, i.pid);
+        let own: HashSet<Product> =
+            self.present.iter().filter(|i| has_own_lights(i)).map(product).collect();
+        let known = self.present.iter().filter(|i| borrowed::name(i).is_some());
+        let known: HashSet<Product> = known.map(product).filter(|p| !own.contains(p)).collect();
+        let mut present = Present::new();
+        for info in self.present.iter().filter(|i| known.contains(&product(i))) {
+            present.entry(product(info)).or_default().push(info.path.clone());
+        }
+        present
+    }
+
+    /// The listed device that this product belongs to.
+    fn owner<'a>(&self, devices: &'a [DeviceState], product: Product) -> Option<&'a DeviceState> {
+        let source = self.sources.iter().find(|s| (s.info.vid, s.info.pid) == product);
+        let own = source.and_then(|s| s.devices.first()).map(|(_, device)| device.id.clone());
+        let id = own.unwrap_or_else(|| format!("{:04x}:{:04x}", product.0, product.1));
+        let id = self.joined(&id).map_or(id, |device| device.id.clone());
+        devices.iter().find(|d| d.id == id || is_behind(&d.id, &id))
     }
 
     /// Reads everything again soon, with the short waits.
@@ -619,7 +715,7 @@ impl Poller {
         let mut devices: Vec<DeviceState> = Vec::new();
         let connected = self.sources.iter().flat_map(|s| s.devices.iter().map(|(_, d)| d));
         for device in connected.chain(&self.gone).chain(&self.others) {
-            let mut device = device.clone();
+            let mut device = DeviceState { borrowed: None, ..device.clone() };
             let joined = self.joined(&device.id);
             if let Some(target) = joined {
                 device.id.clone_from(&target.id);
@@ -644,8 +740,11 @@ impl Poller {
         let ids: Vec<_> = devices.iter().map(|d| d.id.clone()).collect();
         devices.retain(|d| !ids.iter().any(|id| is_behind(id, &d.id)));
         // Without a battery or lights there is nothing to do with it here.
-        let lit: HashSet<_> =
-            self.present.iter().filter(|i| light_driver_for(i).is_some()).map(product_id).collect();
+        let borrowable = self.borrowable();
+        let has_lights = |i: &&HidInfo| {
+            light_driver_for(i).is_some() || borrowable.contains_key(&(i.vid, i.pid))
+        };
+        let lit: HashSet<_> = self.present.iter().filter(has_lights).map(product_id).collect();
         let useful = |d: &mut DeviceState| {
             let bare = d.id.len() == 9 && d.level.is_none() && !lit.contains(&d.id);
             let read = self.sources.iter().any(|s| s.devices.iter().any(|(_, own)| own.id == d.id));
@@ -661,6 +760,13 @@ impl Poller {
         unknown.retain(|d| {
             !listed(&d.id) && !places.clone().any(|(p, id)| is_behind(p, &d.id) && listed(id))
         });
+        for &product in borrowable.keys() {
+            let Some(id) = self.owner(&devices, product).map(|d| d.id.clone()) else { continue };
+            let Some(device) = devices.iter_mut().find(|d| d.id == id) else { continue };
+            let none = || Borrowed { products: Vec::new(), state: BorrowedState::Off };
+            let known = device.borrowed.get_or_insert_with(none);
+            known.products.push(borrowed::text(product));
+        }
         devices.extend(self.parts.iter().map(describe_part));
         Snapshot {
             devices,
@@ -672,7 +778,7 @@ impl Poller {
         }
     }
 
-    fn light_targets(&self, snapshot: &Snapshot) -> Vec<Target> {
+    fn light_targets(&self, snapshot: &Snapshot, borrowed: &Outcome) -> Vec<Target> {
         let mut targets: Vec<(u8, Target)> = Vec::new();
         for info in self.present.iter().filter(|i| light_driver_for(i).is_some()) {
             let source = self.sources.iter().find(|s| s.info.path == info.path);
@@ -705,6 +811,22 @@ impl Poller {
                 Some(at) => targets[at] = (rank, target),
                 None => targets.push((rank, target)),
             }
+        }
+        for part in &borrowed.parts {
+            let own = |&&(vid, pid): &&Product| hub_ipc::usb::part_id(vid, pid) == part.id;
+            let Some(&product) = borrowed.states.keys().find(own) else { continue };
+            let Some(device) = self.owner(&snapshot.devices, product) else { continue };
+            if targets.iter().any(|(_, t)| t.id == device.id) {
+                continue; // reached by another way
+            }
+            let target = Target {
+                id: device.id.clone(),
+                info: HidInfo { path: borrowed.run.to_string(), ..Default::default() },
+                part: Some(part.clone()),
+                online: true,
+                battery: device.level.map(|l| l.percent),
+            };
+            targets.push((0, target));
         }
         let parts = self.parts.iter().map(|part| Target {
             id: part.id.clone(),
@@ -836,6 +958,7 @@ impl Source {
                 coarse: item.coarse,
                 alert: AlertRule::default(),
                 lights: None,
+                borrowed: None,
                 power: Default::default(),
             });
             if let Some(name) = item.name {
@@ -896,7 +1019,8 @@ impl Source {
 }
 
 fn describe((vid, pid): (u16, u16), infos: &[&HidInfo], locked: bool) -> DeviceState {
-    let product = infos.iter().map(|i| i.product.trim()).find(|p| !p.is_empty());
+    let borrowed = infos.iter().find_map(|i| borrowed::name(i));
+    let product = infos.iter().map(|i| i.product.trim()).find(|p| !p.is_empty()).or(borrowed);
     let known = catalog::known(vid, pid);
     let bluetooth = infos.iter().any(|i| i.bus == Bus::Bluetooth);
     let name = match (&known, product) {
@@ -927,6 +1051,7 @@ fn describe((vid, pid): (u16, u16), infos: &[&HidInfo], locked: bool) -> DeviceS
         coarse: false,
         alert: AlertRule::default(),
         lights: None,
+        borrowed: None,
         power: Default::default(),
     }
 }
@@ -942,6 +1067,7 @@ fn describe_part(part: &Part) -> DeviceState {
         coarse: false,
         alert: AlertRule::default(),
         lights: None,
+        borrowed: None,
         power: Default::default(),
     }
 }
@@ -1346,7 +1472,7 @@ mod tests {
         let pad = hid("a", 0x054C, 0x05C4, 1, 5);
         let (mut poller, _) = poller(vec![pad, hid("b", 0x26CE, 0x01A2, 1, 0)]);
         let ids = |p: &Poller| {
-            let targets = p.light_targets(&p.snapshot());
+            let targets = p.light_targets(&p.snapshot(), &borrowed::Outcome::default());
             targets.into_iter().map(|t| (t.id, t.online)).collect::<Vec<_>>()
         };
         assert_eq!(ids(&poller), [("26ce:01a2".to_string(), true)]);
@@ -1356,6 +1482,40 @@ mod tests {
         let off = BatteryReading::missing(Outcome::Offline);
         poller.sources[0].apply(found(off), &mut Vec::new(), &mut Places::new(), 2);
         assert_eq!(ids(&poller), [(pad, false), (board, true)]);
+    }
+
+    #[test]
+    fn offers_the_controllers_of_openrgb_only_where_they_are_needed() {
+        // The board has a driver here, although the list has it too.
+        let strip = hid("a", 0x1E71, 0x2001, 0xFF00, 1);
+        assert!(borrowed::name(&strip).is_some());
+        let (poller, _) = poller(vec![strip, hid("b", 0x26CE, 0x01A2, 1, 0)]);
+        let keyboard = HidInfo { interface: 2, ..hid("c", 0x3151, 0x4015, 0xFFFF, 2) };
+        assert!(borrowed::name(&keyboard).is_some() && has_own_lights(&keyboard));
+        let (id, board) = ("1e71:2001".to_string(), "26ce:01a2".to_string());
+        let devices = poller.snapshot().devices;
+        let offers: Vec<_> = devices.iter().map(|d| (&d.id, d.borrowed.is_some())).collect();
+        assert_eq!(offers, [(&id, true), (&board, false)]);
+        let product = (0x1E71, 0x2001);
+        assert_eq!(poller.borrowable(), Present::from([(product, vec!["a".to_string()])]));
+
+        let part = Part {
+            id: hub_ipc::usb::part_id(product.0, product.1),
+            name: "Hub".into(),
+            kind: DeviceKind::Lighting,
+            effects: Vec::new(),
+            zones: Vec::new(),
+            remembers: false,
+            streams: true,
+        };
+        let states = BTreeMap::from([(product, BorrowedState::On)]);
+        let outcome = borrowed::Outcome { run: 1, states, parts: vec![part] };
+        let mut snapshot = poller.snapshot();
+        attach_borrowed(&outcome, &mut snapshot.devices);
+        assert_eq!(snapshot.devices[0].borrowed.as_ref().unwrap().state, BorrowedState::On);
+        let targets = poller.light_targets(&snapshot, &outcome);
+        assert_eq!(targets.iter().map(|t| &t.id).collect::<Vec<_>>(), [&board, &id]);
+        assert!(targets[1].part.is_some());
     }
 
     #[test]
@@ -1373,6 +1533,7 @@ mod tests {
             revision: 1,
             snapshot: Snapshot::default(),
             lights: Default::default(),
+            borrowed: Default::default(),
             store: Store::in_memory(),
         };
         let shared = Shared::new((Mutex::new(state), Condvar::new()));

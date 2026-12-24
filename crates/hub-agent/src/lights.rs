@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use hub_core::{
     Effect, HidInfo, LightStatus, Lighting, Lights, Part, Path, Rgb, Supported, Zone, frame,
     nearest,
@@ -27,7 +27,7 @@ pub struct Target {
     pub id: String,
     /// Empty for a part.
     pub info: HidInfo,
-    /// Inside the computer: the helper reaches it.
+    /// Another process reaches it. `info` then only tells its runs apart.
     pub part: Option<Part>,
     /// Whether it can be reached now: a controller can be listed while it is off.
     pub online: bool,
@@ -65,8 +65,10 @@ pub trait Host {
     fn rival(&self, rivals: &[(&str, &str)]) -> Option<String>;
     /// The way of the shared effect through this device.
     fn path(&self, id: &str) -> Option<Path>;
-    /// Lights a part of the computer.
+    /// Lights a device that another process reaches.
     fn light_part(&self, id: &str, lighting: &Lighting) -> Result<()>;
+    /// Sends it one color for each LED.
+    fn show_part(&self, id: &str, colors: &[Rgb]) -> Result<()>;
 }
 
 /// How a device is controlled.
@@ -94,7 +96,7 @@ impl Control {
     fn is_onboard(&self) -> bool {
         match self {
             Self::Hid(driver) => driver.onboard(),
-            Self::Part(_) => true,
+            Self::Part(part) => !part.streams,
         }
     }
 
@@ -340,20 +342,19 @@ impl Unit {
         now: Instant,
         host: &dyn Host,
     ) -> Result<()> {
-        let driver = match &self.control {
-            Control::Hid(driver) => *driver,
-            Control::Part(part) => return host.light_part(&part.id, &lighting),
-        };
-        let light = match &mut self.light {
-            Some(light) => light,
-            closed => {
-                let light = driver.open(transport, &self.target.info)?;
-                self.zones = light.zones();
-                closed.insert(light)
+        match &self.control {
+            Control::Part(part) if !part.streams => return host.light_part(&part.id, &lighting),
+            Control::Part(_) => {}
+            Control::Hid(driver) => {
+                if self.light.is_none() {
+                    let light = driver.open(transport, &self.target.info)?;
+                    self.zones = light.zones();
+                    self.light = Some(light);
+                }
+                if let Some(light) = self.light.as_mut().filter(|_| driver.onboard()) {
+                    return light.apply(&lighting);
+                }
             }
-        };
-        if driver.onboard() {
-            return light.apply(&lighting);
         }
         let leds: usize = self.zones.iter().map(|z| usize::from(z.leds)).sum();
         let path = self.choice.shared.then(|| host.path(&self.target.id)).flatten();
@@ -366,7 +367,10 @@ impl Unit {
         let seconds = now.saturating_duration_since(self.started).as_secs_f64();
         let next = frame(&lighting, self.target.battery, &positions, seconds);
         if next != self.last {
-            light.write(&next)?;
+            match (&self.control, &mut self.light) {
+                (Control::Part(part), _) => host.show_part(&part.id, &next)?,
+                (_, light) => light.as_mut().context("the device is closed")?.write(&next)?,
+            }
             self.last = next;
         }
         Ok(())
@@ -435,6 +439,7 @@ mod tests {
         looks: Cell<usize>,
         /// What the helper was asked for, and whether it fails.
         helper: RefCell<(Vec<Effect>, bool)>,
+        shown: RefCell<Vec<Vec<Rgb>>>,
         desk: RefCell<(Desk, Vec<DeviceState>)>,
     }
 
@@ -458,6 +463,11 @@ mod tests {
             let (asked, fails) = &mut *self.helper.borrow_mut();
             asked.push(lighting.effect);
             if *fails { bail!("gone") } else { Ok(()) }
+        }
+        fn show_part(&self, id: &str, colors: &[Rgb]) -> Result<()> {
+            assert_eq!(id, "usb:1234:abcd");
+            self.shown.borrow_mut().push(colors.into());
+            Ok(())
         }
     }
 
@@ -651,6 +661,7 @@ mod tests {
             coarse: false,
             alert: AlertRule::default(),
             lights: None,
+            borrowed: None,
             power: Default::default(),
         }
     }
@@ -703,6 +714,7 @@ mod tests {
             effects,
             zones: vec![Zone { name: "Module 1".into(), leds: 5 }],
             remembers,
+            streams: false,
         };
         let info = HidInfo::default();
         Target { id: part.id.clone(), info, part: Some(part), online: true, battery: None }
@@ -750,6 +762,39 @@ mod tests {
         engine.handle(Command::Retry, now, &host);
         engine.tick(&fake, now, &host);
         assert_eq!(engine.lights()[0].1.status, LightStatus::Applied);
+    }
+
+    #[test]
+    fn another_process_gets_frames_and_all_of_it_again_after_it_restarts() {
+        let (fake, host, mut engine) = (Fake::default(), FakeHost::default(), Engine::default());
+        let mut target = memory(false);
+        target.id = "1234:abcd".into();
+        let part = target.part.as_mut().unwrap();
+        (part.id, part.streams) = ("usb:1234:abcd".into(), true);
+        part.effects = Supported::software();
+        let now = Instant::now();
+        host.choose(Effect::Static);
+        engine.handle(Command::Targets(vec![target.clone()]), now, &host);
+        engine.tick(&fake, now, &host);
+        assert_eq!(host.shown.borrow().len(), 1);
+        assert_eq!(host.shown.borrow()[0].len(), 5, "one color for each LED");
+        assert_eq!(engine.next_due(), None, "nothing moves");
+        assert!(!engine.lights()[0].1.onboard);
+
+        engine.handle(Command::Targets(vec![target.clone()]), now, &host);
+        engine.tick(&fake, now, &host);
+        assert_eq!(host.shown.borrow().len(), 1);
+        target.info.path = "2".into();
+        engine.handle(Command::Targets(vec![target]), now, &host);
+        engine.tick(&fake, now, &host);
+        assert_eq!(host.shown.borrow().len(), 2);
+
+        host.choose(Effect::Rainbow);
+        engine.handle(Command::Changed("1234:abcd".into()), now, &host);
+        engine.tick(&fake, now, &host);
+        engine.tick(&fake, now + FRAME, &host);
+        assert_eq!(host.shown.borrow().len(), 4);
+        assert!(host.helper.borrow().0.is_empty());
     }
 
     #[test]
