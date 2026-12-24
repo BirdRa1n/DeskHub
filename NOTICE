@@ -10,7 +10,8 @@ Wireless-Device-Battery-Monitor (BatteryHub by krisgfx9)
            crates/hub-drivers/src/playstation.rs, crates/hub-drivers/src/logitech.rs,
            crates/hub-drivers/src/razer.rs, crates/hub-drivers/src/steelseries.rs,
            crates/hub-drivers/src/corsair.rs, crates/hub-drivers/src/hyperx.rs,
-           crates/hub-drivers/src/xbox.rs, crates/hub-wdbm/src/bridge.cpp
+           crates/hub-drivers/src/xbox.rs, crates/hub-drivers/src/dareu.rs,
+           crates/hub-wdbm/src/bridge.cpp
   Copied:  crates/hub-wdbm/vendor (unchanged, with its license)
 
 sharkfin
