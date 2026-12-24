@@ -30,7 +30,7 @@ use gpui::{
     WindowAppearance, WindowControlArea, actions, div, point, prelude::*, px,
 };
 use hub_core::{
-    AlertRule, Design, DeviceKind, DeviceState, Level, Palette, Sample, Settings, Snapshot,
+    AlertRule, Design, DeviceKind, DeviceState, Level, Link, Palette, Sample, Settings, Snapshot,
     branding::APP_NAME, say,
 };
 use hub_ipc::{Request, Response};
@@ -284,6 +284,9 @@ impl Main {
         if let Page::Device(id) = &self.page {
             self.last = Some(id.clone());
         }
+        if self.on_usb() {
+            self.tab = None; // begins with its lights, whatever was open for another device
+        }
         self.settle();
         if self.page == Page::Settings {
             self.load_startup(cx);
@@ -308,6 +311,11 @@ impl Main {
     fn opened(&self) -> Option<&DeviceState> {
         let Page::Device(id) = &self.page else { return None };
         self.devices().iter().find(|d| d.id == *id)
+    }
+
+    /// The open device is connected by USB.
+    fn on_usb(&self) -> bool {
+        self.opened().is_some_and(|d| d.link == Link::Usb)
     }
 
     fn sidebar(&self, theme: Theme, cx: &mut Context<Self>) -> Div {
@@ -387,11 +395,23 @@ impl Main {
             devices.push(
                 item(format!("nav-{id}"), label, assets::icon(device.kind), selected)
                     .children(device.level.map(|level| {
+                        let usb = device.link == Link::Usb;
                         let color = level_color(device, theme.text_muted, theme);
                         div()
                             .flex_none()
                             .when(device.is_low(), |s| s.font_weight(FontWeight::BOLD))
+                            .text_right()
                             .child(ink(percent(level.percent), color, selected, theme))
+                            // Below the level, as the name needs the room beside it.
+                            .when(usb, |s| {
+                                let usb = div().text_size(px(10.)).line_height(px(11.)).child(ink(
+                                    "USB",
+                                    theme.text_muted,
+                                    selected,
+                                    theme,
+                                ));
+                                s.line_height(px(15.)).child(usb)
+                            })
                     }))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.show(Page::Device(id.clone()), cx);

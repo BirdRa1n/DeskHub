@@ -179,9 +179,11 @@ impl Main {
         })
     }
 
-    /// The Stage begins with the lights, as it shows the level beside them.
+    /// The Stage begins with the lights, as it shows the level beside them. On USB the battery
+    /// matters less, and some devices do not even tell it.
     pub fn tab(&self) -> Tab {
-        let first = if self.design == Design::Stage { Tab::Lighting } else { Tab::Battery };
+        let lights = self.design == Design::Stage || self.on_usb();
+        let first = if lights { Tab::Lighting } else { Tab::Battery };
         self.tab.unwrap_or(first)
     }
 
